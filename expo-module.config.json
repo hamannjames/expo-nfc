@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["ExpoNfcModule"]
+  },
+  "android": {
+    "modules": ["com.hamann.exponfc.ExpoNfcModule"]
+  }
+}
