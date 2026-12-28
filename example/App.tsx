@@ -1,10 +1,41 @@
 import { Button, SafeAreaView, ScrollView, Text, View } from 'react-native';
+import ExpoNfc from 'expo-nfc';
+import { useEffect } from 'react';
 
 export default function App() {
+  const checkSupport = () => {
+    console.log(ExpoNfc.isSupported())
+    console.log(ExpoNfc.isEnabled())
+  }
+
+  useEffect(() => {
+    const startedSubscription = ExpoNfc.addListener('onSessionStarted', () => {
+      console.log('Session started')
+    })
+
+    const stoppedSubscription = ExpoNfc.addListener('onSessionStopped', () => {
+      console.log('Session stopped')
+    })
+
+    ExpoNfc.startSession()
+
+    const subscription = ExpoNfc.addListener('onTagDiscovered', (tag) => {
+      console.log(tag)
+    })
+
+    return () => {
+      ExpoNfc.stopSession()
+      subscription.remove()
+      startedSubscription.remove()
+      stoppedSubscription.remove()
+    }
+  }, [])
+
   return (
     <SafeAreaView style={styles.container}>
       <ScrollView style={styles.container}>
         <Text style={styles.header}>Module API Example</Text>
+        <Button title="Check NFC support" onPress={checkSupport} />
       </ScrollView>
     </SafeAreaView>
   );

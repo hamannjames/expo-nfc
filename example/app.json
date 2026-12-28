@@ -22,6 +22,15 @@
     },
     "web": {
       "favicon": "./assets/favicon.png"
-    }
+    },
+    "plugins": [
+      [
+        "../app.plugin.js",
+        {
+          "required": false,
+          "enableTagIntent": true
+        }
+      ]
+    ]
   }
 }
