@@ -58,3 +58,24 @@ yarn-error.log
 
 # pack
 *.tgz
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Signing credentials
+*.jks
+*.keystore
+*.p8
+*.p12
+*.pem
+*.key
+*.mobileprovision
+credentials.json
+
+# Local npm authentication configuration
+.npmrc
+
+# TypeScript build metadata
+*.tsbuildinfo

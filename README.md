@@ -4,6 +4,8 @@ NFC has come a long way for native Android and iOS. React Native has not kept up
 
 Welcome to the last NFC scanning package you will ever need. 
 
+Note: NFC tag identifiers are intended for identification, not authentication. They should not be used as the sole mechanism for authorization, identity verification, or physical access control.
+
 ```javascript
 import ExpoNfc from 'expo-nfc'
 
@@ -37,3 +39,8 @@ It could not be simpler. Use it in a hook. Use it on screen focus. Use it anywhe
 - onTagDiscovered: (tag: NfcTag) => void;
 - onSessionStarted: () => void;
 - onSessionStopped: () => void;
+
+## Upcoming Features:
+
+- Better error handling in android reader callback
+- Merge existing iOS entitlements in plugin
