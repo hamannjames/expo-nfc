@@ -24,3 +24,16 @@ export default function App() {
 ```
 
 It could not be simpler. Use it in a hook. Use it on screen focus. Use it anywhere and any way your heart desires. It even handles continuous polling on iOS.
+
+## Methods:
+
+startSession(): Promise<void>;
+stopSession(): Promise<void>;
+isSupported(): boolean;
+isEnabled(): boolean;
+
+## Events:
+
+onTagDiscovered: (tag: NfcTag) => void;
+onSessionStarted: () => void;
+onSessionStopped: () => void;
