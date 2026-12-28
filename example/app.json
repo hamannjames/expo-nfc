@@ -27,8 +27,7 @@
       [
         "../app.plugin.js",
         {
-          "required": false,
-          "enableTagIntent": true
+          "required": false
         }
       ]
     ]

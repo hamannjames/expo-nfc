@@ -1,19 +1,16 @@
 import {
-    AndroidConfig,
     ConfigPlugin,
     withAndroidManifest,
 } from 'expo/config-plugins';
 
 export type AndroidNfcProps = {
     required?: boolean;
-    enableTagIntent?: boolean;
 };
 
 export const withAndroidNfc: ConfigPlugin<AndroidNfcProps> = (
     config,
     {
         required = false,
-        enableTagIntent = false,
     } = {},
 ) => {
     return withAndroidManifest(config, (config) => {
@@ -54,46 +51,6 @@ export const withAndroidNfc: ConfigPlugin<AndroidNfcProps> = (
                     'android:required': requiredValue,
                 },
             });
-        }
-
-        // NFC intent filter
-        if (enableTagIntent) {
-            const mainActivity =
-                AndroidConfig.Manifest.getMainActivityOrThrow(
-                    config.modResults,
-                );
-
-            mainActivity['intent-filter'] ??= [];
-
-            const hasTagIntent = mainActivity['intent-filter'].some(
-                (filter) =>
-                    filter.action?.some(
-                        (action) =>
-                            action.$['android:name'] ===
-                            'android.nfc.action.TAG_DISCOVERED',
-                    ),
-            );
-
-            if (!hasTagIntent) {
-                mainActivity['intent-filter'].push({
-                    action: [
-                        {
-                            $: {
-                                'android:name':
-                                    'android.nfc.action.TAG_DISCOVERED',
-                            },
-                        },
-                    ],
-                    category: [
-                        {
-                            $: {
-                                'android:name':
-                                    'android.intent.category.DEFAULT',
-                            },
-                        },
-                    ],
-                });
-            }
         }
 
         return config;

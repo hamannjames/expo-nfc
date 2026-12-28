@@ -1,7 +1,7 @@
 {
-  "name": "expo-nfc",
+  "name": "@hamannjames/expo-nfc",
   "version": "0.1.0",
-  "description": "Unifying abstraction over Ios and Android native NFC SDKs",
+  "description": "Unifying abstraction over Ios and Android native NFC APIs",
   "main": "build/index.js",
   "types": "build/index.d.ts",
   "scripts": {
@@ -18,7 +18,21 @@
     "react-native",
     "expo",
     "expo-nfc",
-    "ExpoNfc"
+    "ExpoNfc",
+    "ios",
+    "nfc",
+    "android"
+  ],
+  "files": [
+    "android",
+    "ios",
+    "build",
+    "src",
+    "plugin/build",
+    "app.plugin.js",
+    "expo-module.config.json",
+    "README.md",
+    "LICENSE"
   ],
   "repository": "https://github.com/hamannjames/expo-nfc",
   "bugs": {
