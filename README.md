@@ -4,8 +4,8 @@ NFC has come a long way for native Android and iOS. React Native has not kept up
 
 Welcome to the last NFC scanning package you will ever need. 
 
-###
-import ExpoNfc from "expo-nfc"
+```
+import ExpoNfc from 'expo-nfc'
 
 export default function App() {
     useEffect(() => {
@@ -21,6 +21,6 @@ export default function App() {
         }
     })
 }
-###
+```
 
 It could not be simpler. Use it in a hook. Use it on screen focus. Use it anywhere and any way your heart desires. It even handles continuous polling on iOS.
