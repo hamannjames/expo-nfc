@@ -1,5 +1,5 @@
 {
-  "name": "@hamannjames/expo-nfc",
+  "name": "@jaspercreel87/expo-nfc",
   "version": "0.1.0",
   "description": "Unifying abstraction over Ios and Android native NFC APIs",
   "main": "build/index.js",
