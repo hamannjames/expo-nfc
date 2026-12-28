@@ -27,13 +27,13 @@ It could not be simpler. Use it in a hook. Use it on screen focus. Use it anywhe
 
 ## Methods:
 
-startSession(): Promise<void>;
-stopSession(): Promise<void>;
-isSupported(): boolean;
-isEnabled(): boolean;
+- startSession(): Promise<void>;
+- stopSession(): Promise<void>;
+- isSupported(): boolean;
+- isEnabled(): boolean;
 
 ## Events:
 
-onTagDiscovered: (tag: NfcTag) => void;
-onSessionStarted: () => void;
-onSessionStopped: () => void;
+- onTagDiscovered: (tag: NfcTag) => void;
+- onSessionStarted: () => void;
+- onSessionStopped: () => void;
