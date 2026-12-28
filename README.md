@@ -4,7 +4,7 @@ NFC has come a long way for native Android and iOS. React Native has not kept up
 
 Welcome to the last NFC scanning package you will ever need. 
 
-```
+```javascript
 import ExpoNfc from 'expo-nfc'
 
 export default function App() {
