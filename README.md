@@ -51,6 +51,8 @@ and this to iOS
 
 ## Usage
 
+### Reading
+
 ```javascript
 import ExpoNfc from 'expo-nfc'
 
@@ -71,6 +73,10 @@ export default function App() {
 ```
 
 It could not be simpler. Use it in a hook. Use it on screen focus. Use it anywhere and any way your heart desires. It even handles continuous polling on iOS.
+
+### Writing
+
+iOS only. In branch now, documentation incoming
 
 ## Methods:
 
