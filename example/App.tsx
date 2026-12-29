@@ -31,11 +31,20 @@ export default function App() {
     }
   }, [])
 
+  const handleWrite = async () => {
+    try {
+      await ExpoNfc.writeNdef('Hello, NFC!')
+    } catch (error) {
+      console.error(error)
+    }
+  }
+
   return (
     <SafeAreaView style={styles.container}>
       <ScrollView style={styles.container}>
         <Text style={styles.header}>Module API Example</Text>
         <Button title="Check NFC support" onPress={checkSupport} />
+        <Button title="Write NFC tag" onPress={handleWrite} />
       </ScrollView>
     </SafeAreaView>
   );
