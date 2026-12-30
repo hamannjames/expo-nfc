@@ -13,7 +13,7 @@ struct NdefMessageInput: Record {
 }
 
 public class ExpoNfcModule: Module {
-    private let reader = NfcReaderManager()
+    private let reader = NfcSessionManager()
 
     public func definition() -> ModuleDefinition {
         Name("ExpoNfc")
@@ -55,7 +55,7 @@ public class ExpoNfcModule: Module {
             self.reader.isEnabled
         }
 
-        AsyncFunction("isSessionActive") {
+        Function("isSessionActive") {
             self.reader.isSessionActive
         }.runOnQueue(.main)
 
@@ -87,6 +87,28 @@ public class ExpoNfcModule: Module {
             } catch {
                 promise.reject(
                     "NFC_WRITE_FAILED",
+                    error.localizedDescription
+                )
+            }
+        }.runOnQueue(.main)
+
+        AsyncFunction("readNdef") { (promise: Promise) in
+            do {
+                try self.reader.readNDEF { result in
+                    switch result {
+                    case .success(let message):
+                        promise.resolve(self.serializeNdefMessage(message))
+
+                    case .failure(let error):
+                        promise.reject(
+                            "NFC_READ_FAILED",
+                            error.localizedDescription
+                        )
+                    }
+                }
+            } catch {
+                promise.reject(
+                    "NFC_READ_FAILED",
                     error.localizedDescription
                 )
             }
@@ -124,5 +146,20 @@ public class ExpoNfcModule: Module {
         }
 
         return NFCNDEFMessage(records: records)
+    }
+
+    private func serializeNdefMessage(
+        _ message: NFCNDEFMessage
+    ) -> [String: Any] {
+        return [
+            "records": message.records.map { record in
+                [
+                    "tnf": Int(record.typeNameFormat.rawValue),
+                    "type": Array(record.type).map { Int($0) },
+                    "id": Array(record.identifier).map { Int($0) },
+                    "payload": Array(record.payload).map { Int($0) },
+                ] as [String: Any]
+            }
+        ]
     }
 }

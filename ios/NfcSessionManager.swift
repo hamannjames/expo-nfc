@@ -1,19 +1,26 @@
 import CoreNFC
 import Foundation
 
-class NfcReaderManager: NSObject, NFCTagReaderSessionDelegate {
+class NfcSessionManager: NSObject, NFCTagReaderSessionDelegate {
 
     private enum SessionMode {
         case scan
+        case read
         case write(NFCNDEFMessage)
+    }
+
+    private enum SessionResult {
+        case read(NFCNDEFMessage)
+        case write
     }
 
     private var session: NFCTagReaderSession?
     private var mode: SessionMode = .scan
-    private var writeCompletion: ((Result<Void, Error>) -> Void)?
-    private var pendingWriteResult: Result<Void, Error>?
     private var isInvalidating = false
     private var isProcessingTag = false
+
+    private var sessionCompletion: ((Result<SessionResult, Error>) -> Void)?
+    private var pendingSessionResult: Result<SessionResult, Error>?
 
     var onTagDiscovered: (([String: Any]) -> Void)?
     var onSessionInvalidated: ((Error) -> Void)?
@@ -59,6 +66,10 @@ class NfcReaderManager: NSObject, NFCTagReaderSessionDelegate {
             readerSession.alertMessage =
                 "Hold your iPhone near an NFC tag."
 
+        case .read:
+            readerSession.alertMessage =
+                "Hold your iPhone near the NFC tag to read."
+
         case .write:
             readerSession.alertMessage =
                 "Hold your iPhone near the NFC tag to write."
@@ -89,12 +100,51 @@ class NfcReaderManager: NSObject, NFCTagReaderSessionDelegate {
             throw NfcError.sessionAlreadyActive
         }
 
-        writeCompletion = completion
+        sessionCompletion = { result in
+            switch result {
+            case .success(.write):
+                completion(.success(()))
+
+            case .success(.read(_)):
+                completion(.failure(NfcError.unexpectedSessionResult))
+
+            case .failure(let error):
+                completion(.failure(error))
+            }
+        }
 
         do {
             try beginSession(mode: .write(message))
         } catch {
-            writeCompletion = nil
+            sessionCompletion = nil
+            throw error
+        }
+    }
+
+    func readNDEF(
+        completion: @escaping (Result<NFCNDEFMessage, Error>) -> Void
+    ) throws {
+        guard session == nil else {
+            throw NfcError.sessionAlreadyActive
+        }
+
+        sessionCompletion = { result in
+            switch result {
+            case .success(.read(let message)):
+                completion(.success(message))
+
+            case .success(.write):
+                completion(.failure(NfcError.unexpectedSessionResult))
+
+            case .failure(let error):
+                completion(.failure(error))
+            }
+        }
+
+        do {
+            try beginSession(mode: .read)
+        } catch {
+            sessionCompletion = nil
             throw error
         }
     }
@@ -121,13 +171,13 @@ class NfcReaderManager: NSObject, NFCTagReaderSessionDelegate {
             return
         }
 
-        let completion = writeCompletion
-        let result = pendingWriteResult ?? .failure(error)
+        let completion = sessionCompletion
+        let result = pendingSessionResult ?? .failure(error)
 
         self.session = nil
         self.mode = .scan
-        self.writeCompletion = nil
-        self.pendingWriteResult = nil
+        self.sessionCompletion = nil
+        self.pendingSessionResult = nil
         self.isInvalidating = false
         self.isProcessingTag = false
 
@@ -167,6 +217,10 @@ class NfcReaderManager: NSObject, NFCTagReaderSessionDelegate {
             switch self.mode {
             case .scan:
                 self.handleScan(tag, session: session)
+
+            case .read:
+                self.handleRead(tag, session: session)
+
             case .write(let message):
                 self.handleWrite(
                     tag,
@@ -296,36 +350,36 @@ class NfcReaderManager: NSObject, NFCTagReaderSessionDelegate {
         message: NFCNDEFMessage,
         session: NFCTagReaderSession
     ) {
-        guard isWritePending(session) else {
+        guard isOperationPending(session) else {
             return
         }
 
         guard let ndefTag = getNdefTag(tag) else {
-            finishWrite(.failure(NfcError.ndefNotSupported))
+            finishSession(.failure(NfcError.ndefNotSupported))
             return
         }
 
         ndefTag.queryNDEFStatus { [weak self] status, capacity, error in
             guard let self,
-                self.isWritePending(session)
+                self.isOperationPending(session)
             else {
                 return
             }
 
             if let error = error {
-                self.finishWrite(.failure(error))
+                self.finishSession(.failure(error))
                 return
             }
 
             switch status {
             case .notSupported:
-                self.finishWrite(
+                self.finishSession(
                     .failure(NfcError.ndefNotSupported)
                 )
                 return
 
             case .readOnly:
-                self.finishWrite(
+                self.finishSession(
                     .failure(NfcError.tagReadOnly)
                 )
                 return
@@ -334,14 +388,14 @@ class NfcReaderManager: NSObject, NFCTagReaderSessionDelegate {
                 break
 
             @unknown default:
-                self.finishWrite(
+                self.finishSession(
                     .failure(NfcError.ndefNotSupported)
                 )
                 return
             }
 
             guard message.length <= capacity else {
-                self.finishWrite(
+                self.finishSession(
                     .failure(NfcError.insufficientCapacity)
                 )
                 return
@@ -349,38 +403,79 @@ class NfcReaderManager: NSObject, NFCTagReaderSessionDelegate {
 
             ndefTag.writeNDEF(message) { [weak self] error in
                 guard let self = self,
-                    self.isWritePending(session)
+                    self.isOperationPending(session)
                 else {
                     return
                 }
 
                 if let error = error {
-                    self.finishWrite(.failure(error))
+                    self.finishSession(.failure(error))
                     return
                 }
 
-                self.finishWrite(.success(()))
+                self.finishSession(.success(.write))
             }
         }
     }
 
-    private func finishWrite(_ result: Result<Void, Error>) {
-        guard writeCompletion != nil,
-            pendingWriteResult == nil,
+    private func handleRead(
+        _ tag: NFCTag,
+        session: NFCTagReaderSession
+    ) {
+        guard isOperationPending(session) else {
+            return
+        }
+
+        guard let ndefTag = getNdefTag(tag) else {
+            finishSession(.failure(NfcError.ndefNotSupported))
+            return
+        }
+
+        ndefTag.readNDEF { [weak self] message, error in
+            guard let self,
+                self.isOperationPending(session)
+            else {
+                return
+            }
+
+            if let error = error {
+                self.finishSession(.failure(error))
+                return
+            }
+
+            guard let message else {
+                self.finishSession(.failure(NfcError.noNdefMessage))
+                return
+            }
+
+            self.finishSession(.success(.read(message)))
+        }
+    }
+
+    private func finishSession(_ result: Result<SessionResult, Error>) {
+        guard let session,
+            sessionCompletion != nil,
+            pendingSessionResult == nil,
             !isInvalidating
         else {
             return
         }
 
-        pendingWriteResult = result
+        pendingSessionResult = result
 
         switch result {
-        case .success:
-            session?.alertMessage = "Tag written successfully."
+        case .success(.write):
+            session.alertMessage = "Tag written successfully."
+            invalidateSession()
+
+        case .success(.read(_)):
+            session.alertMessage = "Tag read successfully."
             invalidateSession()
 
         case .failure(let error):
-            invalidateSession(errorMessage: error.localizedDescription)
+            invalidateSession(
+                errorMessage: error.localizedDescription
+            )
         }
     }
 
@@ -417,11 +512,11 @@ class NfcReaderManager: NSObject, NFCTagReaderSessionDelegate {
         session.restartPolling()
     }
 
-    private func isWritePending(
+    private func isOperationPending(
         _ session: NFCTagReaderSession
     ) -> Bool {
         isCurrentSession(session)
-            && writeCompletion != nil
-            && pendingWriteResult == nil
+            && sessionCompletion != nil
+            && pendingSessionResult == nil
     }
 }

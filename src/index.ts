@@ -2,13 +2,15 @@
 // and on native platforms to ExpoNfcModule.ts
 import ExpoNfcModule from './ExpoNfcModule';
 import * as types from './ExpoNfc.types';
-import { createTextRecord } from './utils';
+import { createTextRecord, decodeTextRecord } from './utils';
 
 export * from './ExpoNfc.types';
+export { useNfcSession } from './hooks/useNfcSession';
 
 const ExpoNfc: types.ExpoNfcApi = {
     isSupported: () => ExpoNfcModule.isSupported(),
     isEnabled: () => ExpoNfcModule.isEnabled(),
+    isSessionActive: () => ExpoNfcModule.isSessionActive(),
     startSession: () => ExpoNfcModule.startSession(),
     stopSession: () => ExpoNfcModule.stopSession(),
     addListener: ExpoNfcModule.addListener.bind(ExpoNfcModule),
@@ -20,7 +22,9 @@ const ExpoNfc: types.ExpoNfcApi = {
 
         return ExpoNfcModule.writeNdef(message);
     },
+    readNdef: () => ExpoNfcModule.readNdef(),
     createTextRecord,
+    decodeTextRecord,
 }
 
 export default ExpoNfc;

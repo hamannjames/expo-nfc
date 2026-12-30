@@ -9,6 +9,8 @@ enum NfcError: LocalizedError {
     case insufficientCapacity
     case invalidNdefMessage
     case invalidNdefRecord
+    case unexpectedSessionResult
+    case noNdefMessage
 
     var errorDescription: String? {
         switch self {
@@ -35,6 +37,12 @@ enum NfcError: LocalizedError {
 
         case .invalidNdefRecord:
             return "The NDEF record has an invalid type name format."
+
+        case .unexpectedSessionResult:
+            return "The NFC session returned an unexpected result."
+
+        case .noNdefMessage:
+            return "No NDEF message found on the tag."
         }
     }
 }

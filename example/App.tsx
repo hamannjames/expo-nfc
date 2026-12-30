@@ -1,39 +1,53 @@
-import { Button, SafeAreaView, ScrollView, Text, View } from 'react-native';
-import ExpoNfc from 'expo-nfc';
+import { Button, SafeAreaView, ScrollView, Text, View, AppState, Alert } from 'react-native';
+import ExpoNfc, { useNfcSession } from 'expo-nfc';
 import { useEffect } from 'react';
 
 export default function App() {
+
+  const { isActive } = useNfcSession()
+
+  console.log(isActive)
+
   const checkSupport = () => {
     console.log(ExpoNfc.isSupported())
     console.log(ExpoNfc.isEnabled())
   }
 
-  useEffect(() => {
-    const startedSubscription = ExpoNfc.addListener('onSessionStarted', () => {
-      console.log('Session started')
-    })
+  const handleStartSession = async () => {
+    console.log('Starting NFC session')
+    try {
+      await ExpoNfc.startSession()
 
-    const stoppedSubscription = ExpoNfc.addListener('onSessionStopped', () => {
-      console.log('Session stopped')
-    })
-
-    ExpoNfc.startSession()
-
-    const subscription = ExpoNfc.addListener('onTagDiscovered', (tag) => {
-      console.log(tag)
-    })
-
-    return () => {
-      ExpoNfc.stopSession()
-      subscription.remove()
-      startedSubscription.remove()
-      stoppedSubscription.remove()
+      ExpoNfc.addListener('onTagDiscovered', (tag) => {
+        console.log('Tag discovered:', tag)
+      })
+    } catch (error) {
+      console.error(error)
     }
-  }, [])
+  }
+
+  const handleStopSession = async () => {
+    try {
+      await ExpoNfc.stopSession()
+    } catch (error) {
+      console.error(error)
+    }
+  }
 
   const handleWrite = async () => {
     try {
       await ExpoNfc.writeNdef('Hello, NFC!')
+
+      Alert.alert('Success', 'NFC tag written successfully')
+    } catch (error) {
+      console.error(error)
+    }
+  }
+
+  const handleRead = async () => {
+    try {
+      const message = await ExpoNfc.readNdef()
+      console.log(ExpoNfc.decodeTextRecord(message.records[0]))
     } catch (error) {
       console.error(error)
     }
@@ -41,10 +55,14 @@ export default function App() {
 
   return (
     <SafeAreaView style={styles.container}>
+      <Text>Scanning: {isActive ? 'Yes' : 'No'}</Text>
       <ScrollView style={styles.container}>
         <Text style={styles.header}>Module API Example</Text>
         <Button title="Check NFC support" onPress={checkSupport} />
+        <Button title="Start NFC session" onPress={handleStartSession} />
+        <Button title="Stop NFC session" onPress={handleStopSession} />
         <Button title="Write NFC tag" onPress={handleWrite} />
+        <Button title="Read NFC tag" onPress={handleRead} />
       </ScrollView>
     </SafeAreaView>
   );

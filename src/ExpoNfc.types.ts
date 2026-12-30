@@ -21,6 +21,7 @@ export type ExpoNfcModuleEvents = {
     onTagDiscovered: (tag: NfcTag) => void;
     onSessionStarted: () => void;
     onSessionStopped: () => void;
+    onSessionStateChanged: () => void;
 };
 
 export enum NdefTnf {
@@ -38,13 +39,19 @@ export interface NfcSubscription {
     remove(): void;
 }
 
-export interface ExpoNfcApi {
+export interface ExpoNfcModuleInterface {
     isSupported(): boolean;
     isEnabled(): boolean;
+    isSessionActive(): boolean;
     startSession(): Promise<void>;
     stopSession(): Promise<void>;
     writeNdef(input: NdefWriteInput): Promise<void>;
+    readNdef(): Promise<NdefMessage>;
+}
+
+export interface ExpoNfcApi extends ExpoNfcModuleInterface {
     createTextRecord(text: string, language?: string): NdefRecord;
+    decodeTextRecord(record: NdefRecord): string;
 
     addListener(
         eventName: keyof ExpoNfcModuleEvents,
