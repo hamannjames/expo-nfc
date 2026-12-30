@@ -44,17 +44,17 @@ For bare React Native apps, add this to Android manifest
 
 and this to iOS
 
-```plist
+```xml
 <key>NFCReaderUsageDescription</key>
 <string>Allow this app to scan NFC tags.</string>
 ```
 
 ## Usage
 
-### Reading
+### Detect
 
 ```javascript
-import ExpoNfc from 'expo-nfc'
+import ExpoNfc from '@jaspercreel87/expo-nfc'
 
 export default function App() {
     useEffect(() => {
@@ -74,24 +74,87 @@ export default function App() {
 
 It could not be simpler. Use it in a hook. Use it on screen focus. Use it anywhere and any way your heart desires. It even handles continuous polling on iOS.
 
-### Writing
+### Read
 
-iOS only. In branch now, documentation incoming
+Reading is capped to 1 tag per session. To read another tag, move the device away from the tag for more than a second. Only text reords are handled at this time. Reading can only be done on Ndef supported tags.
 
-## Methods:
+```javascript
+import ExpoNfc from '@jaspercreel87/expo-nfc'
+
+export default function App() {
+    const handleRead = async () => {
+        const message = await ExpoNfc.readNdef()
+        console.log(ExpoNfc.decodeTextRecord(message.records[0])) // message comes in bytes. Use the helper function to decode.
+    }
+}
+```
+
+### Write
+
+Writing is also limited to one tag at a time. As of now, only text records are supported. Writing can only be done on Ndef supported tags.
+
+```javascript
+import ExpoNfc from '@jaspercreel87/expo-nfc'
+
+export default function App() {
+    const handleWrite = async () => {
+        try {
+            await ExpoNfc.writeNdef('Hello, NFC!')
+
+            Alert.alert('Success', 'NFC tag written successfully')
+        } catch (error) {
+            Alert.alert('Error', 'Ah shucks.')
+        }
+    }
+}
+```
+
+### Hook
+
+The useNfcSession hook returns one value: isActive
+
+```javascript
+import { useNfcSession } from "@jaspercreel87/expo-nfc"
+
+export default function App() {
+    const {isActive} = useNfcSession();
+
+    // ...
+}
+```
+
+## Key Android/Ios distinctions/gotchas
+
+- Android does not present a UI interface when scanning Nfc tags. Stopping the scanning session is up to the user. This can be handled in a cleanup function or a button in a custom interface.
+
+- Android will present a system UI screen if a tag is scanned and no session has been started. To help your users know if an active session has been started, a hook has been provided. 
+
+- iOS presents an interface. Starting sessions on iOs are best handled by a specific user interaction, like a button press.
+
+- iOS does not distinguish between supported/enabled. Both methods are available to iOS for consistency, but they mean the same thing and will always have the same value.
+
+## Methods on ExpoNfc:
 
 - startSession(): Promise<void>;
 - stopSession(): Promise<void>;
 - isSupported(): boolean;
 - isEnabled(): boolean;
+- readNdef(): NdefMessage (see types)
+- writeNdef(): Promise<void>
 
-## Events:
+## Events on ExpoNfc:
 
 - onTagDiscovered: (tag: NfcTag) => void;
 - onSessionStarted: () => void;
 - onSessionStopped: () => void;
+- onSessionStateChanged: () => void;
+
+## Properties in useNfcSession
+
+- isActive: boolean
 
 ## Upcoming Features:
 
-- Better error handling in android reader callback
-- Merge existing iOS entitlements in plugin
+- Custom instruction strings for iOS
+- Unified error messages across android and iOS
+- Skip Ndef check when scanning on Android
