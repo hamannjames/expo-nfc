@@ -20,7 +20,7 @@ npx install-expo-modules@latest
 
 For Expo applications, in app.json, add the plugin:
 
-```json
+```jsonc
 {
     "expo": {
         "plugins": [
@@ -76,7 +76,7 @@ It could not be simpler. Use it in a hook. Use it on screen focus. Use it anywhe
 
 ### Read
 
-Reading is capped to 1 tag per session. To read another tag, move the device away from the tag for more than a second. Only text reords are handled at this time. Reading can only be done on Ndef supported tags.
+Reading is capped to 1 tag per session. Only text records are handled at this time. Reading can only be done on Ndef supported tags.
 
 ```javascript
 import ExpoNfc from '@jaspercreel87/expo-nfc'
@@ -128,6 +128,8 @@ export default function App() {
 - Android does not present a UI interface when scanning Nfc tags. Stopping the scanning session is up to the user. This can be handled in a cleanup function or a button in a custom interface.
 
 - Android will present a system UI screen if a tag is scanned and no session has been started. To help your users know if an active session has been started, a hook has been provided. 
+
+- Android will only allow reading another tag if the device is moved away from the previously read tag for 1 second. 
 
 - iOS presents an interface. Starting sessions on iOs are best handled by a specific user interaction, like a button press.
 
