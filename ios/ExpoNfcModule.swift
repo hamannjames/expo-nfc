@@ -21,7 +21,8 @@ public class ExpoNfcModule: Module {
         Events(
             "onTagDiscovered",
             "onSessionStarted",
-            "onSessionStopped"
+            "onSessionStopped",
+            "onSessionStateChanged"
         )
 
         OnCreate { [weak self] in
@@ -35,6 +36,10 @@ public class ExpoNfcModule: Module {
 
             self.reader.onSessionStarted = { [weak self] in
                 self?.sendEvent("onSessionStarted")
+            }
+
+            self.reader.onSessionStateChanged = { [weak self] in
+                self?.sendEvent("onSessionStateChanged")
             }
 
             self.reader.onSessionInvalidated = { [weak self] error in
@@ -57,7 +62,7 @@ public class ExpoNfcModule: Module {
 
         Function("isSessionActive") {
             self.reader.isSessionActive
-        }.runOnQueue(.main)
+        }
 
         AsyncFunction("startSession") {
             try self.reader.startSession()

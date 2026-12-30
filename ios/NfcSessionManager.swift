@@ -25,6 +25,7 @@ class NfcSessionManager: NSObject, NFCTagReaderSessionDelegate {
     var onTagDiscovered: (([String: Any]) -> Void)?
     var onSessionInvalidated: ((Error) -> Void)?
     var onSessionStarted: (() -> Void)?
+    var onSessionStateChanged: (() -> Void)?
 
     // Is supported and is enabled return same value. Keeping both methods to be consistent with Android API
     var isSupported: Bool {
@@ -161,6 +162,7 @@ class NfcSessionManager: NSObject, NFCTagReaderSessionDelegate {
         }
 
         onSessionStarted?()
+        onSessionStateChanged?()
     }
 
     func tagReaderSession(
@@ -182,6 +184,7 @@ class NfcSessionManager: NSObject, NFCTagReaderSessionDelegate {
         self.isProcessingTag = false
 
         onSessionInvalidated?(error)
+        onSessionStateChanged?()
 
         completion?(result)
     }
