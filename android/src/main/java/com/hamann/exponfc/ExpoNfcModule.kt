@@ -3,74 +3,38 @@ package com.hamann.exponfc
 import android.app.Activity
 import android.nfc.NfcAdapter
 import android.nfc.Tag
+import android.nfc.NdefMessage
+import android.nfc.NdefRecord
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.functions.Queues
+import expo.modules.kotlin.Promise
 
 class ExpoNfcModule : Module() {
-  private var sessionRequested = false
-
-  private var readerActivity: Activity? = null
-
-  private val nfcAdapter: NfcAdapter?
-    get() = appContext.reactContext?.let {
-      NfcAdapter.getDefaultAdapter(it)
+  private val nfcSessionManager = NfcSessionManager(
+    contextProvider = { appContext.reactContext },
+    activityProvider = { appContext.currentActivity }
+  ).apply {
+    setOnSessionStateChanged {
+      sendEvent("onSessionStateChanged")
     }
+  }
 
-  private val readerModeActive: Boolean
-    get() = readerActivity != null
+  private fun rejectPromise(
+      promise: Promise,
+      error: Throwable,
+      fallbackCode: String
+  ) {
+      val code = when (error) {
+          is NfcError -> error.code
+          else -> fallbackCode
+      }
 
-  private fun handleDiscoveredTag(tag: Tag) {
-    val tagId = tag.id.joinToString("") {
-      "%02X".format(it.toInt() and 0xFF)
-    }
-
-    sendEvent(
-      "onTagDiscovered",
-      mapOf(
-          "id" to tagId,
-          "technologies" to tag.techList.toList()
+      promise.reject(
+          code,
+          error.message,
+          error
       )
-    )
-  }
-
-  private val isSupported: Boolean 
-    get() = nfcAdapter != null
-
-  private val isEnabled: Boolean
-    get() = nfcAdapter?.isEnabled == true
-
-  private fun startReaderMode() {
-    if (readerModeActive) return
-
-    val activity = appContext.currentActivity ?: throw IllegalStateException("No active activity")
-
-    if (!isSupported) throw IllegalStateException("NFC is not supported")
-
-    if (!isEnabled) throw IllegalStateException("NFC is disabled")
-
-    val flags =
-        NfcAdapter.FLAG_READER_NFC_A or
-        NfcAdapter.FLAG_READER_NFC_B or
-        NfcAdapter.FLAG_READER_NFC_F or
-        NfcAdapter.FLAG_READER_NFC_V or
-        NfcAdapter.FLAG_READER_NFC_BARCODE
-
-    nfcAdapter?.enableReaderMode(activity, { tag ->
-      handleDiscoveredTag(tag)
-    }, flags, null)
-
-    readerActivity = activity
-  }
-
-  private fun stopReaderMode() {
-    val activity = readerActivity ?: return
-
-    try {
-        nfcAdapter?.disableReaderMode(activity)
-    } finally {
-        readerActivity = null
-    }
   }
 
   override fun definition() = ModuleDefinition {
@@ -79,43 +43,110 @@ class ExpoNfcModule : Module() {
     Events(
       "onTagDiscovered",
       "onSessionStarted",
-      "onSessionStopped"
+      "onSessionStopped",
+      "onSessionStateChanged"
     )
 
     AsyncFunction("startSession") {
-      startReaderMode()
-      sessionRequested = true
+      nfcSessionManager.startSession()
 
       sendEvent("onSessionStarted")
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("stopSession") {
-      sessionRequested = false
-      stopReaderMode()
+      nfcSessionManager.stopSession()
 
       sendEvent("onSessionStopped")
     }.runOnQueue(Queues.MAIN)
 
+    AsyncFunction("writeNdef") {
+        input: NdefMessageInput, promise: Promise ->
+
+        try {
+            val message = input.toNativeMessage()
+
+            nfcSessionManager.writeNdef(message) { result ->
+                result.fold(
+                    onSuccess = {
+                        promise.resolve(null)
+                    },
+                    onFailure = { error ->
+                        rejectPromise(
+                            promise,
+                            error,
+                            "NFC_WRITE_FAILED"
+                        )
+                    }
+                )
+            }
+        } catch (error: Exception) {
+            rejectPromise(
+                promise,
+                error,
+                "NFC_WRITE_FAILED"
+            )
+        }
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("readNdef") { promise: Promise ->
+        try {
+            nfcSessionManager.readNdef { result ->
+                result.fold(
+                    onSuccess = { message ->
+                        promise.resolve(message.toMap())
+                    },
+                    onFailure = { error ->
+                        rejectPromise(
+                            promise,
+                            error,
+                            "NFC_READ_FAILED"
+                        )
+                    }
+                )
+            }
+        } catch (error: Exception) {
+            rejectPromise(
+                promise,
+                error,
+                "NFC_READ_FAILED"
+            )
+        }
+    }.runOnQueue(Queues.MAIN)
+
     Function ("isSupported") {
-      isSupported
+      nfcSessionManager.isSupported
     }
 
     Function ("isEnabled") {
-      isEnabled
+      nfcSessionManager.isEnabled
+    }
+
+    Function ("isSessionActive") {
+        nfcSessionManager.isSessionActive
+    }
+
+    OnCreate {
+        nfcSessionManager.setOnTagDiscovered { tag ->
+            sendEvent("onTagDiscovered", tag)
+        }
+    }
+
+    OnDestroy {
+        nfcSessionManager.destroy()
     }
 
     OnActivityEntersForeground {
-      if (sessionRequested) {
-          startReaderMode()
+      if (nfcSessionManager.isSessionRequested) {
+          nfcSessionManager.startSession()
       }
     }
 
     OnActivityEntersBackground {
-      stopReaderMode()
+      nfcSessionManager.stopSession()
     }
 
     OnActivityDestroys {
-      stopReaderMode()
+      nfcSessionManager.stopSession()
     }
   }
 }

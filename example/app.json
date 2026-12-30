@@ -8,7 +8,8 @@
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.hamann.exponfc.example"
+      "bundleIdentifier": "com.hamann.exponfc.example",
+      "appleTeamId": "8Y4LC9KFL2"
     },
     "android": {
       "adaptiveIcon": {
