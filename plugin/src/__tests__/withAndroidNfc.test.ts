@@ -109,7 +109,7 @@ describe('mergeNfcPermission', () => {
             ],
         });
 
-        const original = structuredClone(manifest);
+        const original = JSON.parse(JSON.stringify(manifest));
 
         mergeNfcPermission(manifest);
 
@@ -166,7 +166,7 @@ describe('Android NFC manifest transformations', () => {
 
     it('does not mutate the original manifest', () => {
         const manifest = createManifest();
-        const original = structuredClone(manifest);
+        const original = JSON.parse(JSON.stringify(manifest));
 
         mergeNfcFeature(mergeNfcPermission(manifest));
 
