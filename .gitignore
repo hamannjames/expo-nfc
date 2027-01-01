@@ -79,3 +79,5 @@ credentials.json
 
 # TypeScript build metadata
 *.tsbuildinfo
+
+coverage/
