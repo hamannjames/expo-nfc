@@ -31,4 +31,4 @@ jobs:
               run: npm ci
 
             - name: Run tests
-              run: npx jest --ci --runInBand --no-cache
+              run: npm run test:plugin -- --ci --coverage
