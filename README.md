@@ -1,4 +1,4 @@
-[![Tests](https://github.com/hamannjames/expo-nfc/actions/workflows/test.yml/badge.svg)](https://github.com/hamannjames/expo-nfc/actions/workflows/test.yml)
+[![Tests](https://github.com/hamannjames/expo-nfc/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/hamannjames/expo-nfc/actions/workflows/test.yml)
 
 # A React Native (Expo) NFC package that just works!
 
