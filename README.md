@@ -1,3 +1,5 @@
+[![Tests](https://github.com/hamannjames/expo-nfc/actions/workflows/test.yml/badge.svg)](https://github.com/hamannjames/expo-nfc/actions/workflows/test.yml)
+
 # A React Native (Expo) NFC package that just works!
 
 NFC has come a long way for native Android and iOS. React Native has not kept up..... until now!
