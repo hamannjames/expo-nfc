@@ -30,5 +30,8 @@ jobs:
             - name: Install dependencies
               run: npm ci
 
-            - name: Run tests
+            - name: Test plugin
               run: npm run test:plugin -- --ci --coverage
+
+            - name: Test NFC module
+              run: npm run test:module -- --ci --coverage
