@@ -7,7 +7,10 @@
   "scripts": {
     "build": "expo-module build",
     "clean": "expo-module clean",
-    "test": "expo-module test",
+    "test": "jest --config jest.plugin.config.js",
+    "test:plugin": "jest --config jest.plugin.config.js",
+    "test:module": "jest --config jest.module.config.js",
+    "test:coverage": "jest --config jest.plugin.config.js --coverage",
     "prepare": "expo-module prepare",
     "prepublishOnly": "expo-module prepublishOnly",
     "expo-module": "expo-module",
@@ -44,22 +47,24 @@
   "devDependencies": {
     "@babel/core": "^7.26.0",
     "@types/jest": "^29.2.1",
-    "@types/react": "~19.1.1",
-    "babel-preset-expo": "~55.0.8",
+    "@types/react": "~19.2.4",
+    "babel-preset-expo": "~57.0.0",
     "eslint": "~9.39.4",
     "eslint-config-universe": "^15.0.3",
     "expo": "^57.0.33",
     "expo-module-scripts": "^56.0.3",
     "jest": "^29.7.0",
-    "jest-expo": "~55.0.9",
+    "jest-expo": "~57.0.6",
     "prettier": "^3.0.0",
-    "react-native": "0.82.1",
-    "typescript": "^5.9.2"
+    "react-native": "0.86.3",
+    "ts-jest": "^29.4.16",
+    "typescript": "~6.0.3"
   },
   "jest": {
     "preset": "jest-expo",
     "roots": [
-      "<rootDir>/src"
+      "<rootDir>/src",
+      "<rootDir>/plugin/src"
     ]
   },
   "peerDependencies": {
