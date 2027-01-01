@@ -7,7 +7,7 @@
   "scripts": {
     "build": "expo-module build",
     "clean": "expo-module clean",
-    "test": "jest --config jest.plugin.config.js",
+    "test": "jest --config jest.module.config.js",
     "test:plugin": "jest --config jest.plugin.config.js",
     "test:module": "jest --config jest.module.config.js",
     "test:coverage": "jest --config jest.plugin.config.js --coverage",
