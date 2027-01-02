@@ -38,17 +38,26 @@ For Expo applications, in app.json, add the plugin:
 }
 ```
 
-For bare React Native apps, add this to Android manifest
+For bare React Native apps, add this to Android manifest:
 
 ```xml
 <uses-permission android:name="android.permission.NFC"/>
 ```
 
-and this to iOS
+Add this to Info.plist:
 
 ```xml
 <key>NFCReaderUsageDescription</key>
 <string>Allow this app to scan NFC tags.</string>
+```
+
+Add this to your entitlements list. <b>If you already have a readersession format array, add the TAG string. Do not replace</b>
+
+```xml
+<key>com.apple.developer.nfc.readersession.formats</key>
+<array>
+    <string>TAG</string>
+</array>
 ```
 
 ## Usage
