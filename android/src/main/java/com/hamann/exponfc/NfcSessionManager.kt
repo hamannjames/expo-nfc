@@ -12,6 +12,7 @@ import android.os.Handler
 import java.util.concurrent.Executors
 import android.util.Log
 import java.util.concurrent.ExecutorService
+import java.util.concurrent.atomic.AtomicBoolean
 
 class NfcSessionManager (
     private val contextProvider: () -> Context?,
@@ -70,6 +71,8 @@ class NfcSessionManager (
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var sessionId = 0L
+
+    private var sessionCancellation: AtomicBoolean? = null
 
     val isSupported: Boolean 
         get() = nfcAdapter != null
@@ -219,6 +222,7 @@ class NfcSessionManager (
         }
 
         sessionId++
+        sessionCancellation = AtomicBoolean(false)
 
         this.mode = mode
         sessionRequested = true
@@ -227,6 +231,9 @@ class NfcSessionManager (
         try {
             startReaderMode()
         } catch (e: Exception) {
+            sessionCancellation?.set(true)
+            sessionCancellation = null
+
             sessionRequested = false
             this.mode = SessionMode.Scan()
             throw e
@@ -240,6 +247,9 @@ class NfcSessionManager (
         assertMainThread()
 
         if (!sessionRequested && !readerModeActive) return
+
+        sessionCancellation?.set(true)
+        sessionCancellation = null
 
         val completion = sessionCompletion
 
@@ -466,11 +476,21 @@ class NfcSessionManager (
 
         if (!isCurrentSession(id)) return
 
+        val cancellation = sessionCancellation ?: return
+
         ioExecutor.execute {
+            if (cancellation.get()) {
+                return@execute
+            }
+
             val result: Result<SessionResult> = try {
                 Result.success(operation())
             } catch (error: Exception) {
                 Result.failure(error)
+            }
+
+            if (cancellation.get()) {
+                return@execute
             }
 
             mainHandler.post {

@@ -2325,6 +2325,98 @@ class NfcSessionManagerTest {
     }
 
     @Test
+    fun `cancelled queued read does not access tag`() {
+        pauseIoExecutor()
+
+        manager.readNdef {}
+
+        discoverTag()
+        manager.stopSession()
+
+        runAllIoTasks()
+
+        verify(exactly = 0) {
+            Ndef.get(any())
+        }
+
+        verify(exactly = 0) {
+            ndef.connect()
+        }
+    }
+
+    @Test
+    fun `cancelled queued write does not access tag`() {
+        pauseIoExecutor()
+
+        manager.writeNdef(message) {}
+
+        discoverTag()
+        manager.stopSession()
+
+        runAllIoTasks()
+
+        verify(exactly = 0) {
+            Ndef.get(any())
+        }
+
+        verify(exactly = 0) {
+            ndef.connect()
+        }
+
+        verify(exactly = 0) {
+            ndef.writeNdefMessage(any())
+        }
+    }
+
+    @Test
+    fun `queued write does not execute after destruction`() {
+        pauseIoExecutor()
+
+        manager.writeNdef(message) {}
+
+        discoverTag()
+        manager.destroy()
+
+        runAllIoTasks()
+
+        verify(exactly = 0) {
+            ndef.writeNdefMessage(any())
+        }
+    }
+
+    @Test
+    fun `new session does not reactivate cancelled write`() {
+        pauseIoExecutor()
+
+        manager.writeNdef(message) {}
+
+        discoverTag()
+        manager.stopSession()
+
+        manager.writeNdef(message) {}
+
+        discoverTag()
+
+        assertEquals(2, pendingIoTasks.size)
+
+        runNextIoTask()
+
+        verify(exactly = 0) {
+            ndef.writeNdefMessage(any())
+        }
+
+        assertTrue(manager.isSessionActive)
+
+        runNextIoTask()
+
+        verify(exactly = 1) {
+            ndef.writeNdefMessage(message)
+        }
+
+        assertFalse(manager.isSessionActive)
+    }
+
+    @Test
     fun `old read result does not interfere with new scan session`() {
         pauseIoExecutor()
 
