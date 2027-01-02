@@ -1,10 +1,5 @@
 package com.hamann.exponfc
 
-import android.app.Activity
-import android.nfc.NfcAdapter
-import android.nfc.Tag
-import android.nfc.NdefMessage
-import android.nfc.NdefRecord
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.functions.Queues
@@ -14,11 +9,7 @@ class ExpoNfcModule : Module() {
   private val nfcSessionManager = NfcSessionManager(
     contextProvider = { appContext.reactContext },
     activityProvider = { appContext.currentActivity }
-  ).apply {
-    setOnSessionStateChanged {
-      sendEvent("onSessionStateChanged")
-    }
-  }
+  )
 
   private fun rejectPromise(
       promise: Promise,
@@ -47,16 +38,30 @@ class ExpoNfcModule : Module() {
       "onSessionStateChanged"
     )
 
-    AsyncFunction("startSession") {
-      nfcSessionManager.startSession()
-
-      sendEvent("onSessionStarted")
+    AsyncFunction("startSession") { promise: Promise ->
+        try {
+            nfcSessionManager.startSession()
+            promise.resolve(null)
+        } catch (error: Exception) {
+            rejectPromise(
+                promise,
+                error,
+                "NFC_START_FAILED"
+            )
+        }
     }.runOnQueue(Queues.MAIN)
 
-    AsyncFunction("stopSession") {
-      nfcSessionManager.stopSession()
-
-      sendEvent("onSessionStopped")
+    AsyncFunction("stopSession") { promise: Promise ->
+        try {
+            nfcSessionManager.stopSession()
+            promise.resolve(null)
+        } catch (error: Exception) {
+            rejectPromise(
+                promise,
+                error,
+                "NFC_STOP_FAILED"
+            )
+        }
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("writeNdef") {
@@ -129,16 +134,22 @@ class ExpoNfcModule : Module() {
         nfcSessionManager.setOnTagDiscovered { tag ->
             sendEvent("onTagDiscovered", tag)
         }
+
+        nfcSessionManager.setOnSessionStateChanged {
+            sendEvent("onSessionStateChanged")
+        }
+
+        nfcSessionManager.onSessionStarted = {
+            sendEvent("onSessionStarted")
+        }
+
+        nfcSessionManager.onSessionEnded = {
+            sendEvent("onSessionStopped")
+        }
     }
 
     OnDestroy {
         nfcSessionManager.destroy()
-    }
-
-    OnActivityEntersForeground {
-      if (nfcSessionManager.isSessionRequested) {
-          nfcSessionManager.startSession()
-      }
     }
 
     OnActivityEntersBackground {

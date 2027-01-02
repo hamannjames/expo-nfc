@@ -105,9 +105,7 @@ class NfcSessionManager (
         if (!sessionRequested && !readerModeActive) return
 
         finishSession(
-            Result.failure(
-                CancellationException("NFC session cancelled")
-            )
+            Result.failure(NfcError.SessionCancelled())
         )
     }
 

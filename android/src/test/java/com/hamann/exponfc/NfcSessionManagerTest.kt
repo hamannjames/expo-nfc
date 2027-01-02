@@ -560,7 +560,7 @@ class NfcSessionManagerTest {
 
         assertNotNull(result)
         assertTrue(result!!.isFailure)
-        assertTrue(result!!.exceptionOrNull() is CancellationException)
+        assertTrue(result!!.exceptionOrNull() is NfcError.SessionCancelled)
 
         assertFalse(manager.isSessionActive)
         assertFalse(manager.isSessionRequested)
@@ -578,7 +578,7 @@ class NfcSessionManagerTest {
 
         assertNotNull(result)
         assertTrue(result!!.isFailure)
-        assertTrue(result!!.exceptionOrNull() is CancellationException)
+        assertTrue(result!!.exceptionOrNull() is NfcError.SessionCancelled)
 
         assertFalse(manager.isSessionActive)
         assertFalse(manager.isSessionRequested)
@@ -2255,7 +2255,7 @@ class NfcSessionManagerTest {
 
         assertTrue(
             results.single().exceptionOrNull()
-                is CancellationException
+                is NfcError.SessionCancelled
         )
 
         assertFalse(manager.isSessionActive)
@@ -2280,7 +2280,7 @@ class NfcSessionManagerTest {
 
         assertTrue(
             results.single().exceptionOrNull()
-                is CancellationException
+                is NfcError.SessionCancelled
         )
 
         assertFalse(manager.isSessionActive)
@@ -2305,7 +2305,7 @@ class NfcSessionManagerTest {
 
         assertTrue(
             results.single().exceptionOrNull()
-                is CancellationException
+                is NfcError.SessionCancelled
         )
     }
 
@@ -2538,7 +2538,7 @@ class NfcSessionManagerTest {
 
         assertTrue(
             results.single().exceptionOrNull()
-                is CancellationException
+                is NfcError.SessionCancelled
         )
     }
 
@@ -2842,7 +2842,7 @@ class NfcSessionManagerTest {
         manager.destroy()
 
         assertTrue(
-            result?.exceptionOrNull() is CancellationException
+            result?.exceptionOrNull() is NfcError.SessionCancelled
         )
     }
 
@@ -2857,7 +2857,7 @@ class NfcSessionManagerTest {
         manager.destroy()
 
         assertTrue(
-            result?.exceptionOrNull() is CancellationException
+            result?.exceptionOrNull() is NfcError.SessionCancelled
         )
     }
 
@@ -2936,7 +2936,7 @@ class NfcSessionManagerTest {
 
         assertTrue(
             results.single().exceptionOrNull()
-                is CancellationException
+                is NfcError.SessionCancelled
         )
 
         verify(exactly = 0) {
@@ -2972,7 +2972,7 @@ class NfcSessionManagerTest {
 
         assertTrue(
             results.single().exceptionOrNull()
-                is CancellationException
+                is NfcError.SessionCancelled
         )
     }
 
@@ -3004,7 +3004,7 @@ class NfcSessionManagerTest {
 
         assertTrue(
             results.single().exceptionOrNull()
-                is CancellationException
+                is NfcError.SessionCancelled
         )
     }
 
@@ -3106,7 +3106,7 @@ class NfcSessionManagerTest {
 
         assertTrue(
             results.single().exceptionOrNull()
-                is CancellationException
+                is NfcError.SessionCancelled
         )
     }
 
