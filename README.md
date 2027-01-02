@@ -157,8 +157,13 @@ export default function App() {
 
 - isActive: boolean
 
+## TODO:
+
+- NfcAdapter.ignore() failure handling
+- Consistent cancellation error codes
+- Reader-mode cleanup error propagation
+
 ## Upcoming Features:
 
 - Custom instruction strings for iOS
-- Unified error messages across android and iOS
 - Skip Ndef check when scanning on Android
