@@ -27,6 +27,10 @@ export const decodeTextRecord = (record: types.NdefRecord): string => {
         throw new Error("Record is not a well-known text record.");
     }
 
+    if (record.payload.length === 0) {
+        throw new Error('Invalid text record payload.');
+    }
+
     const status = record.payload[0];
     const languageLength = status & 0x3f;
     const isUtf16 = (status & 0x80) !== 0;

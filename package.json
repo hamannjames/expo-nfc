@@ -7,7 +7,7 @@
   "scripts": {
     "build": "expo-module build",
     "clean": "expo-module clean",
-    "test": "jest --config jest.plugin.config.js",
+    "test": "jest --config jest.module.config.js",
     "test:plugin": "jest --config jest.plugin.config.js",
     "test:module": "jest --config jest.module.config.js",
     "test:coverage": "jest --config jest.plugin.config.js --coverage",
@@ -46,6 +46,7 @@
   "homepage": "https://github.com/hamannjames/expo-nfc#readme",
   "devDependencies": {
     "@babel/core": "^7.26.0",
+    "@testing-library/react-native": "^14.2.0",
     "@types/jest": "^29.2.1",
     "@types/react": "~19.2.4",
     "babel-preset-expo": "~57.0.0",
