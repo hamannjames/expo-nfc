@@ -7,11 +7,14 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.nfc.NdefMessage
+import android.nfc.tech.Ndef
 import android.nfc.Tag
 
 import io.mockk.*
 
 import java.util.concurrent.CancellationException
+import java.util.concurrent.ExecutorService
+import java.io.IOException
 
 import org.junit.After
 import org.junit.Before
@@ -27,6 +30,9 @@ class NfcSessionManagerTest {
     private lateinit var mainLooper: Looper
     private lateinit var readerCallback: CapturingSlot<NfcAdapter.ReaderCallback>
     private lateinit var tag: Tag
+    private lateinit var executor: ExecutorService
+    private lateinit var ndef: Ndef
+    private lateinit var message: NdefMessage
 
     private var currentContext: Context? = null
     private var currentActivity: Activity? = null
@@ -49,6 +55,11 @@ class NfcSessionManagerTest {
 
         readerCallback = slot()
         tag = mockk()
+        executor = mockk(relaxed = true)
+        ndef = mockk(relaxed = true)
+        message = mockk()
+
+        mockkStatic(Ndef::class)
 
         every {
             adapter.enableReaderMode(
@@ -97,9 +108,28 @@ class NfcSessionManagerTest {
             Log.d(any(), any())
         } returns 0
 
+        every {
+            executor.execute(any<Runnable>())
+        } answers {
+            firstArg<Runnable>().run()
+        }
+
+        every {
+            Ndef.get(tag)
+        } returns ndef
+
+        every {
+            ndef.ndefMessage
+        } returns message
+
+        every {
+            adapter.ignore(any(), any(), any(), any())
+        } returns false
+
         manager = NfcSessionManager(
             contextProvider = { currentContext },
-            activityProvider = { currentActivity }
+            activityProvider = { currentActivity },
+            ioExecutor = executor
         )
     }
 
@@ -1039,5 +1069,372 @@ class NfcSessionManagerTest {
 
         assertFalse(manager.isSessionActive)
         assertFalse(manager.isSessionRequested)
+    }
+
+    @Test
+    fun `read session returns NDEF message`() {
+        var result: Result<NdefMessage>? = null
+
+        manager.readNdef {
+            result = it
+        }
+
+        discoverTag()
+
+        assertNotNull(result)
+        assertTrue(result!!.isSuccess)
+        assertSame(message, result!!.getOrThrow())
+    }
+
+    @Test
+    fun `read operation connects to NDEF tag`() {
+        manager.readNdef {}
+
+        discoverTag()
+
+        verify(exactly = 1) {
+            ndef.connect()
+        }
+    }
+
+    @Test
+    fun `read operation closes NDEF connection`() {
+        manager.readNdef {}
+
+        discoverTag()
+
+        verify(exactly = 1) {
+            ndef.close()
+        }
+    }
+
+    @Test
+    fun `read operation executes on executor`() {
+        manager.readNdef {}
+
+        discoverTag()
+
+        verify(exactly = 1) {
+            executor.execute(any<Runnable>())
+        }
+    }
+
+    @Test
+    fun `read operation performs NFC operations in order`() {
+        manager.readNdef {}
+
+        discoverTag()
+
+        verifyOrder {
+            Ndef.get(tag)
+            ndef.connect()
+            ndef.ndefMessage
+            ndef.close()
+        }
+    }
+
+    @Test
+    fun `successful read invokes completion once`() {
+        var completionCount = 0
+
+        manager.readNdef {
+            completionCount++
+        }
+
+        discoverTag()
+
+        assertEquals(1, completionCount)
+    }
+
+    @Test
+    fun `reading unsupported tag returns NdefNotSupported`() {
+        every { Ndef.get(tag) } returns null
+
+        var result: Result<NdefMessage>? = null
+
+        manager.readNdef {
+            result = it
+        }
+
+        discoverTag()
+
+        assertNotNull(result)
+        assertTrue(
+            result!!.exceptionOrNull() is NfcError.NdefNotSupported
+        )
+
+        verify(exactly = 0) {
+            ndef.connect()
+        }
+    }
+
+    @Test
+    fun `reading tag without message returns NoNdefMessage`() {
+        every { ndef.ndefMessage } returns null
+
+        var result: Result<NdefMessage>? = null
+
+        manager.readNdef {
+            result = it
+        }
+
+        discoverTag()
+
+        assertNotNull(result)
+        assertTrue(
+            result!!.exceptionOrNull() is NfcError.NoNdefMessage
+        )
+    }
+
+    @Test
+    fun `read operation propagates connection failure`() {
+        val error = IOException("Connection failed")
+
+        every { ndef.connect() } throws error
+
+        var result: Result<NdefMessage>? = null
+
+        manager.readNdef {
+            result = it
+        }
+
+        discoverTag()
+
+        assertSame(error, result?.exceptionOrNull())
+    }
+
+    @Test
+    fun `read operation propagates message retrieval failure`() {
+        val error = IOException("Read failed")
+
+        every { ndef.ndefMessage } throws error
+
+        var result: Result<NdefMessage>? = null
+
+        manager.readNdef {
+            result = it
+        }
+
+        discoverTag()
+
+        assertSame(error, result?.exceptionOrNull())
+    }
+
+    @Test
+    fun `read operation closes connection after read failure`() {
+        every {
+            ndef.ndefMessage
+        } throws IOException("Read failed")
+
+        manager.readNdef {}
+
+        discoverTag()
+
+        verify(exactly = 1) {
+            ndef.close()
+        }
+    }
+
+    @Test
+    fun `read operation closes connection after connect failure`() {
+        every {
+            ndef.connect()
+        } throws IOException("Connection failed")
+
+        manager.readNdef {}
+
+        discoverTag()
+
+        verify(exactly = 1) {
+            ndef.close()
+        }
+    }
+
+    @Test
+    fun `successful read ends session when ignore is rejected`() {
+        manager.readNdef {}
+
+        discoverTag()
+
+        assertFalse(manager.isSessionActive)
+        assertFalse(manager.isSessionRequested)
+
+        verify(exactly = 1) {
+            adapter.disableReaderMode(activity)
+        }
+    }
+
+    @Test
+    fun `failed read ends session when ignore is rejected`() {
+        every { Ndef.get(tag) } returns null
+
+        manager.readNdef {}
+
+        discoverTag()
+
+        assertFalse(manager.isSessionActive)
+        assertFalse(manager.isSessionRequested)
+    }
+
+    @Test
+    fun `new read session can start after successful read`() {
+        manager.readNdef {}
+        discoverTag()
+
+        manager.readNdef {}
+
+        assertTrue(manager.isSessionActive)
+        assertTrue(manager.isSessionRequested)
+    }
+
+    @Test
+    fun `new read session can start after failed read`() {
+        every { Ndef.get(tag) } returns null
+
+        manager.readNdef {}
+        discoverTag()
+
+        every { Ndef.get(tag) } returns ndef
+
+        manager.readNdef {}
+
+        assertTrue(manager.isSessionActive)
+    }
+
+    @Test
+    fun `read session does not emit scan discovery event`() {
+        val listener =
+            mockk<(Map<String, Any>) -> Unit>(relaxed = true)
+
+        manager.setOnTagDiscovered(listener)
+
+        manager.readNdef {}
+
+        discoverTag()
+
+        verify(exactly = 0) {
+            listener.invoke(any())
+        }
+    }
+
+    @Test
+    fun `read operation requests tag ignore with expected debounce`() {
+        manager.readNdef {}
+
+        discoverTag()
+
+        verify(exactly = 1) {
+            adapter.ignore(
+                tag,
+                1000,
+                any(),
+                any()
+            )
+        }
+    }
+
+    @Test
+    fun `accepted ignore keeps session active after read completes`() {
+        every {
+            adapter.ignore(any(), any(), any(), any())
+        } returns true
+
+        var result: Result<NdefMessage>? = null
+
+        manager.readNdef {
+            result = it
+        }
+
+        discoverTag()
+
+        assertNotNull(result)
+        assertSame(message, result!!.getOrThrow())
+
+        assertTrue(manager.isSessionActive)
+        assertTrue(manager.isSessionRequested)
+
+        verify(exactly = 0) {
+            adapter.disableReaderMode(any())
+        }
+    }
+
+    @Test
+    fun `tag removal ends read session`() {
+        val removalCallback =
+            slot<NfcAdapter.OnTagRemovedListener>()
+
+        every {
+            adapter.ignore(
+                tag,
+                1000,
+                capture(removalCallback),
+                any()
+            )
+        } returns true
+
+        manager.readNdef {}
+
+        discoverTag()
+
+        assertTrue(manager.isSessionActive)
+
+        removalCallback.captured.onTagRemoved()
+
+        assertFalse(manager.isSessionActive)
+        assertFalse(manager.isSessionRequested)
+
+        verify(exactly = 1) {
+            adapter.disableReaderMode(activity)
+        }
+    }
+
+    @Test
+    fun `tag removal does not invoke read completion twice`() {
+        val removalCallback =
+            slot<NfcAdapter.OnTagRemovedListener>()
+
+        every {
+            adapter.ignore(
+                tag,
+                1000,
+                capture(removalCallback),
+                any()
+            )
+        } returns true
+
+        var completionCount = 0
+
+        manager.readNdef {
+            completionCount++
+        }
+
+        discoverTag()
+
+        assertEquals(1, completionCount)
+
+        removalCallback.captured.onTagRemoved()
+
+        assertEquals(1, completionCount)
+    }
+
+    @Test
+    fun `additional tag discoveries during pending removal are ignored`() {
+        every {
+            adapter.ignore(any(), any(), any(), any())
+        } returns true
+
+        manager.readNdef {}
+
+        discoverTag()
+        discoverTag()
+        discoverTag()
+
+        verify(exactly = 1) {
+            executor.execute(any<Runnable>())
+        }
+
+        verify(exactly = 1) {
+            ndef.connect()
+        }
     }
 }

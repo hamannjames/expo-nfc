@@ -11,10 +11,13 @@ import java.util.concurrent.CancellationException
 import android.os.Handler
 import java.util.concurrent.Executors
 import android.util.Log
+import java.util.concurrent.ExecutorService
 
 class NfcSessionManager (
     private val contextProvider: () -> Context?,
-    private val activityProvider: () -> Activity?
+    private val activityProvider: () -> Activity?,
+    private val ioExecutor: ExecutorService =
+        Executors.newSingleThreadExecutor()
 ) {
 
     private val nfcAdapter: NfcAdapter?
@@ -65,8 +68,6 @@ class NfcSessionManager (
         get() = readerActivity != null
 
     private val mainHandler = Handler(Looper.getMainLooper())
-
-    private val ioExecutor = Executors.newSingleThreadExecutor()
 
     private var sessionId = 0L
 
