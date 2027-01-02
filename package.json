@@ -1,6 +1,6 @@
 {
   "name": "@jaspercreel87/expo-nfc",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Unifying abstraction over Ios and Android native NFC APIs",
   "main": "build/index.js",
   "types": "build/index.d.ts",
