@@ -37,6 +37,16 @@ class NfcSessionManagerTest {
     private var currentContext: Context? = null
     private var currentActivity: Activity? = null
 
+    private val pendingIoTasks = ArrayDeque<Runnable>()
+    private val pendingMainTasks = ArrayDeque<Runnable>()
+
+    private val baseReaderFlags =
+        NfcAdapter.FLAG_READER_NFC_A or
+        NfcAdapter.FLAG_READER_NFC_B or
+        NfcAdapter.FLAG_READER_NFC_F or
+        NfcAdapter.FLAG_READER_NFC_V or
+        NfcAdapter.FLAG_READER_NFC_BARCODE
+
     @Before
     fun setUp() {
         context = mockk()
@@ -60,6 +70,9 @@ class NfcSessionManagerTest {
         message = mockk()
 
         mockkStatic(Ndef::class)
+
+        pendingIoTasks.clear()
+        pendingMainTasks.clear()
 
         every {
             adapter.enableReaderMode(
@@ -126,22 +139,23 @@ class NfcSessionManagerTest {
             adapter.ignore(any(), any(), any(), any())
         } returns false
 
+        every { ndef.isWritable } returns true
+
+        every { ndef.maxSize } returns 256
+
+        every {
+            message.toByteArray()
+        } returns ByteArray(32)
+
+        every {
+            ndef.writeNdefMessage(any())
+        } just Runs
+
         manager = NfcSessionManager(
             contextProvider = { currentContext },
             activityProvider = { currentActivity },
             ioExecutor = executor
         )
-    }
-
-    private val baseReaderFlags =
-        NfcAdapter.FLAG_READER_NFC_A or
-        NfcAdapter.FLAG_READER_NFC_B or
-        NfcAdapter.FLAG_READER_NFC_F or
-        NfcAdapter.FLAG_READER_NFC_V or
-        NfcAdapter.FLAG_READER_NFC_BARCODE
-
-    private fun discoverTag(discoveredTag: Tag = tag) {
-        readerCallback.captured.onTagDiscovered(discoveredTag)
     }
 
     @After
@@ -153,6 +167,61 @@ class NfcSessionManagerTest {
         } finally {
             unmockkAll()
         }
+    }
+
+    private fun discoverTag(discoveredTag: Tag = tag) {
+        readerCallback.captured.onTagDiscovered(discoveredTag)
+    }
+
+    private fun pauseIoExecutor() {
+        every {
+            executor.execute(any<Runnable>())
+        } answers {
+            pendingIoTasks.addLast(firstArg<Runnable>())
+        }
+    }
+
+    private fun pauseMainHandler() {
+        every {
+            anyConstructed<Handler>().post(any<Runnable>())
+        } answers {
+            pendingMainTasks.addLast(firstArg<Runnable>())
+            true
+        }
+    }
+
+    private fun runNextIoTask() {
+        pendingIoTasks.removeFirst().run()
+    }
+
+    private fun runNextMainTask() {
+        pendingMainTasks.removeFirst().run()
+    }
+
+    private fun runAllIoTasks() {
+        while (pendingIoTasks.isNotEmpty()) {
+            runNextIoTask()
+        }
+    }
+
+    private fun runAllMainTasks() {
+        while (pendingMainTasks.isNotEmpty()) {
+            runNextMainTask()
+        }
+    }
+
+    private fun simulateBackgroundThread() {
+        val backgroundLooper = mockk<Looper>()
+
+        every {
+            Looper.myLooper()
+        } returns backgroundLooper
+    }
+
+    private fun simulateMainThread() {
+        every {
+            Looper.myLooper()
+        } returns mainLooper
     }
 
     @Test
@@ -1435,6 +1504,1350 @@ class NfcSessionManagerTest {
 
         verify(exactly = 1) {
             ndef.connect()
+        }
+    }
+
+    @Test
+    fun `write session completes successfully`() {
+        var result: Result<Unit>? = null
+
+        manager.writeNdef(message) {
+            result = it
+        }
+
+        discoverTag()
+
+        assertNotNull(result)
+        assertTrue(result!!.isSuccess)
+    }
+
+    @Test
+    fun `write operation connects to NDEF tag`() {
+        manager.writeNdef(message) {}
+
+        discoverTag()
+
+        verify(exactly = 1) {
+            ndef.connect()
+        }
+    }
+
+    @Test
+    fun `write operation writes supplied message`() {
+        manager.writeNdef(message) {}
+
+        discoverTag()
+
+        verify(exactly = 1) {
+            ndef.writeNdefMessage(message)
+        }
+    }
+
+    @Test
+    fun `write operation closes NDEF connection`() {
+        manager.writeNdef(message) {}
+
+        discoverTag()
+
+        verify(exactly = 1) {
+            ndef.close()
+        }
+    }
+
+    @Test
+    fun `write operation executes on executor`() {
+        manager.writeNdef(message) {}
+
+        discoverTag()
+
+        verify(exactly = 1) {
+            executor.execute(any<Runnable>())
+        }
+    }
+
+    @Test
+    fun `write operation performs NFC operations in order`() {
+        manager.writeNdef(message) {}
+
+        discoverTag()
+
+        verifyOrder {
+            Ndef.get(tag)
+            ndef.connect()
+            ndef.isWritable
+            message.toByteArray()
+            ndef.maxSize
+            ndef.writeNdefMessage(message)
+            ndef.close()
+        }
+    }
+
+    @Test
+    fun `successful write invokes completion once`() {
+        var completionCount = 0
+
+        manager.writeNdef(message) {
+            completionCount++
+        }
+
+        discoverTag()
+
+        assertEquals(1, completionCount)
+    }
+
+    @Test
+    fun `writing unsupported tag returns NdefNotSupported`() {
+        every { Ndef.get(tag) } returns null
+
+        var result: Result<Unit>? = null
+
+        manager.writeNdef(message) {
+            result = it
+        }
+
+        discoverTag()
+
+        assertTrue(
+            result?.exceptionOrNull() is NfcError.NdefNotSupported
+        )
+
+        verify(exactly = 0) {
+            ndef.connect()
+        }
+
+        verify(exactly = 0) {
+            ndef.writeNdefMessage(any())
+        }
+    }
+
+    @Test
+    fun `writing read only tag returns TagReadOnly`() {
+        every { ndef.isWritable } returns false
+
+        var result: Result<Unit>? = null
+
+        manager.writeNdef(message) {
+            result = it
+        }
+
+        discoverTag()
+
+        assertTrue(
+            result?.exceptionOrNull() is NfcError.TagReadOnly
+        )
+
+        verify(exactly = 0) {
+            ndef.writeNdefMessage(any())
+        }
+    }
+
+    @Test
+    fun `read only tag is rejected before capacity check`() {
+        every { ndef.isWritable } returns false
+
+        manager.writeNdef(message) {}
+
+        discoverTag()
+
+        verify(exactly = 0) {
+            ndef.maxSize
+        }
+
+        verify(exactly = 0) {
+            message.toByteArray()
+        }
+    }
+
+    @Test
+    fun `read only tag connection is closed`() {
+        every { ndef.isWritable } returns false
+
+        manager.writeNdef(message) {}
+
+        discoverTag()
+
+        verify(exactly = 1) {
+            ndef.close()
+        }
+    }
+
+    @Test
+    fun `message smaller than tag capacity is accepted`() {
+        every {
+            message.toByteArray()
+        } returns ByteArray(255)
+
+        var result: Result<Unit>? = null
+
+        manager.writeNdef(message) {
+            result = it
+        }
+
+        discoverTag()
+
+        assertEquals(true, result?.isSuccess)
+
+        verify(exactly = 1) {
+            ndef.writeNdefMessage(message)
+        }
+    }
+
+    @Test
+    fun `message equal to tag capacity is accepted`() {
+        every {
+            message.toByteArray()
+        } returns ByteArray(256)
+
+        var result: Result<Unit>? = null
+
+        manager.writeNdef(message) {
+            result = it
+        }
+
+        discoverTag()
+
+        assertEquals(true, result?.isSuccess)
+
+        verify(exactly = 1) {
+            ndef.writeNdefMessage(message)
+        }
+    }
+
+    @Test
+    fun `message exceeding tag capacity is rejected`() {
+        every {
+            message.toByteArray()
+        } returns ByteArray(257)
+
+        var result: Result<Unit>? = null
+
+        manager.writeNdef(message) {
+            result = it
+        }
+
+        discoverTag()
+
+        assertTrue(
+            result?.exceptionOrNull() is
+                NfcError.InsufficientCapacity
+        )
+
+        verify(exactly = 0) {
+            ndef.writeNdefMessage(any())
+        }
+    }
+
+    @Test
+    fun `insufficient capacity error contains correct sizes`() {
+        every {
+            message.toByteArray()
+        } returns ByteArray(512)
+
+        var result: Result<Unit>? = null
+
+        manager.writeNdef(message) {
+            result = it
+        }
+
+        discoverTag()
+
+        assertEquals(
+            "Message requires 512 bytes, but tag supports 256 bytes",
+            result?.exceptionOrNull()?.message
+        )
+    }
+
+    @Test
+    fun `tag with zero capacity rejects nonempty message`() {
+        every { ndef.maxSize } returns 0
+
+        var result: Result<Unit>? = null
+
+        manager.writeNdef(message) {
+            result = it
+        }
+
+        discoverTag()
+
+        assertTrue(
+            result?.exceptionOrNull() is
+                NfcError.InsufficientCapacity
+        )
+
+        verify(exactly = 0) {
+            ndef.writeNdefMessage(any())
+        }
+    }
+
+    @Test
+    fun `insufficient capacity closes NDEF connection`() {
+        every { ndef.maxSize } returns 1
+
+        manager.writeNdef(message) {}
+
+        discoverTag()
+
+        verify(exactly = 1) {
+            ndef.close()
+        }
+    }
+
+    @Test
+    fun `write operation propagates connection failure`() {
+        val error = IOException("Connection failed")
+
+        every { ndef.connect() } throws error
+
+        var result: Result<Unit>? = null
+
+        manager.writeNdef(message) {
+            result = it
+        }
+
+        discoverTag()
+
+        assertSame(error, result?.exceptionOrNull())
+
+        verify(exactly = 0) {
+            ndef.writeNdefMessage(any())
+        }
+    }
+
+    @Test
+    fun `write operation propagates write failure`() {
+        val error = IOException("Write failed")
+
+        every {
+            ndef.writeNdefMessage(message)
+        } throws error
+
+        var result: Result<Unit>? = null
+
+        manager.writeNdef(message) {
+            result = it
+        }
+
+        discoverTag()
+
+        assertSame(error, result?.exceptionOrNull())
+    }
+
+    @Test
+    fun `write operation closes connection after write failure`() {
+        every {
+            ndef.writeNdefMessage(message)
+        } throws IOException("Write failed")
+
+        manager.writeNdef(message) {}
+
+        discoverTag()
+
+        verify(exactly = 1) {
+            ndef.close()
+        }
+    }
+
+    @Test
+    fun `write operation closes connection after connect failure`() {
+        every {
+            ndef.connect()
+        } throws IOException("Connection failed")
+
+        manager.writeNdef(message) {}
+
+        discoverTag()
+
+        verify(exactly = 1) {
+            ndef.close()
+        }
+    }
+
+    @Test
+    fun `write operation propagates close failure`() {
+        val error = IOException("Close failed")
+
+        every { ndef.close() } throws error
+
+        var result: Result<Unit>? = null
+
+        manager.writeNdef(message) {
+            result = it
+        }
+
+        discoverTag()
+
+        assertSame(error, result?.exceptionOrNull())
+    }
+
+    @Test
+    fun `close failure does not replace original write failure`() {
+        val writeError = IOException("Write failed")
+        val closeError = IOException("Close failed")
+
+        every {
+            ndef.writeNdefMessage(message)
+        } throws writeError
+
+        every { ndef.close() } throws closeError
+
+        var result: Result<Unit>? = null
+
+        manager.writeNdef(message) {
+            result = it
+        }
+
+        discoverTag()
+
+        assertSame(writeError, result?.exceptionOrNull())
+
+        assertTrue(
+            writeError.suppressed.contains(closeError)
+        )
+    }
+
+    @Test
+    fun `successful write ends session when ignore is rejected`() {
+        manager.writeNdef(message) {}
+
+        discoverTag()
+
+        assertFalse(manager.isSessionActive)
+        assertFalse(manager.isSessionRequested)
+
+        verify(exactly = 1) {
+            adapter.disableReaderMode(activity)
+        }
+    }
+
+    @Test
+    fun `failed write ends session when ignore is rejected`() {
+        every { ndef.isWritable } returns false
+
+        manager.writeNdef(message) {}
+
+        discoverTag()
+
+        assertFalse(manager.isSessionActive)
+        assertFalse(manager.isSessionRequested)
+    }
+
+    @Test
+    fun `new write session can start after successful write`() {
+        manager.writeNdef(message) {}
+        discoverTag()
+
+        manager.writeNdef(message) {}
+
+        assertTrue(manager.isSessionActive)
+        assertTrue(manager.isSessionRequested)
+    }
+
+    @Test
+    fun `new write session can start after failed write`() {
+        every { ndef.isWritable } returns false
+
+        manager.writeNdef(message) {}
+        discoverTag()
+
+        every { ndef.isWritable } returns true
+
+        manager.writeNdef(message) {}
+
+        assertTrue(manager.isSessionActive)
+    }
+
+    @Test
+    fun `write session does not emit scan discovery event`() {
+        val listener =
+            mockk<(Map<String, Any>) -> Unit>(relaxed = true)
+
+        manager.setOnTagDiscovered(listener)
+
+        manager.writeNdef(message) {}
+
+        discoverTag()
+
+        verify(exactly = 0) {
+            listener.invoke(any())
+        }
+    }
+
+    @Test
+    fun `write operation requests tag ignore with expected debounce`() {
+        manager.writeNdef(message) {}
+
+        discoverTag()
+
+        verify(exactly = 1) {
+            adapter.ignore(
+                tag,
+                1000,
+                any(),
+                any()
+            )
+        }
+    }
+
+    @Test
+    fun `accepted ignore keeps session active after write completes`() {
+        every {
+            adapter.ignore(any(), any(), any(), any())
+        } returns true
+
+        var result: Result<Unit>? = null
+
+        manager.writeNdef(message) {
+            result = it
+        }
+
+        discoverTag()
+
+        assertEquals(true, result?.isSuccess)
+
+        assertTrue(manager.isSessionActive)
+        assertTrue(manager.isSessionRequested)
+
+        verify(exactly = 0) {
+            adapter.disableReaderMode(any())
+        }
+    }
+
+    @Test
+    fun `tag removal ends write session`() {
+        val removalCallback =
+            slot<NfcAdapter.OnTagRemovedListener>()
+
+        every {
+            adapter.ignore(
+                tag,
+                1000,
+                capture(removalCallback),
+                any()
+            )
+        } returns true
+
+        manager.writeNdef(message) {}
+
+        discoverTag()
+
+        assertTrue(manager.isSessionActive)
+
+        removalCallback.captured.onTagRemoved()
+
+        assertFalse(manager.isSessionActive)
+        assertFalse(manager.isSessionRequested)
+    }
+
+    @Test
+    fun `tag removal does not invoke write completion twice`() {
+        val removalCallback =
+            slot<NfcAdapter.OnTagRemovedListener>()
+
+        every {
+            adapter.ignore(
+                tag,
+                1000,
+                capture(removalCallback),
+                any()
+            )
+        } returns true
+
+        var completionCount = 0
+
+        manager.writeNdef(message) {
+            completionCount++
+        }
+
+        discoverTag()
+
+        assertEquals(1, completionCount)
+
+        removalCallback.captured.onTagRemoved()
+
+        assertEquals(1, completionCount)
+    }
+
+    @Test
+    fun `additional discoveries do not cause duplicate writes`() {
+        every {
+            adapter.ignore(any(), any(), any(), any())
+        } returns true
+
+        manager.writeNdef(message) {}
+
+        discoverTag()
+        discoverTag()
+        discoverTag()
+
+        verify(exactly = 1) {
+            executor.execute(any<Runnable>())
+        }
+
+        verify(exactly = 1) {
+            ndef.writeNdefMessage(message)
+        }
+    }
+
+    @Test
+    fun `read completion waits for IO operation`() {
+        pauseIoExecutor()
+
+        var result: Result<NdefMessage>? = null
+
+        manager.readNdef {
+            result = it
+        }
+
+        discoverTag()
+
+        assertNull(result)
+        assertEquals(1, pendingIoTasks.size)
+        assertTrue(manager.isSessionActive)
+
+        runNextIoTask()
+
+        assertSame(message, result?.getOrThrow())
+        assertFalse(manager.isSessionActive)
+    }
+
+    @Test
+    fun `write completion waits for IO operation`() {
+        pauseIoExecutor()
+
+        var result: Result<Unit>? = null
+
+        manager.writeNdef(message) {
+            result = it
+        }
+
+        discoverTag()
+
+        assertNull(result)
+        assertEquals(1, pendingIoTasks.size)
+
+        verify(exactly = 0) {
+            ndef.writeNdefMessage(any())
+        }
+
+        runNextIoTask()
+
+        assertEquals(true, result?.isSuccess)
+
+        verify(exactly = 1) {
+            ndef.writeNdefMessage(message)
+        }
+    }
+
+    @Test
+    fun `read completion follows expected dispatch sequence`() {
+        pauseIoExecutor()
+        pauseMainHandler()
+
+        var result: Result<NdefMessage>? = null
+
+        manager.readNdef {
+            result = it
+        }
+
+        discoverTag()
+
+        assertEquals(1, pendingMainTasks.size)
+        assertTrue(pendingIoTasks.isEmpty())
+        assertNull(result)
+
+        runNextMainTask()
+
+        assertEquals(1, pendingIoTasks.size)
+        assertNull(result)
+
+        runNextIoTask()
+
+        assertEquals(1, pendingMainTasks.size)
+        assertNull(result)
+
+        runNextMainTask()
+
+        assertSame(message, result?.getOrThrow())
+        assertFalse(manager.isSessionActive)
+    }
+
+    @Test
+    fun `duplicate discoveries during pending read are ignored`() {
+        pauseIoExecutor()
+
+        manager.readNdef {}
+
+        discoverTag()
+        discoverTag()
+        discoverTag()
+
+        assertEquals(1, pendingIoTasks.size)
+
+        verify(exactly = 1) {
+            executor.execute(any<Runnable>())
+        }
+
+        runAllIoTasks()
+
+        verify(exactly = 1) {
+            ndef.connect()
+        }
+    }
+
+    @Test
+    fun `duplicate discoveries during pending write are ignored`() {
+        pauseIoExecutor()
+
+        manager.writeNdef(message) {}
+
+        discoverTag()
+        discoverTag()
+        discoverTag()
+
+        assertEquals(1, pendingIoTasks.size)
+
+        runAllIoTasks()
+
+        verify(exactly = 1) {
+            ndef.writeNdefMessage(message)
+        }
+    }
+
+    @Test
+    fun `different tag is ignored while read is pending`() {
+        pauseIoExecutor()
+
+        val secondTag = mockk<Tag>()
+
+        manager.readNdef {}
+
+        discoverTag()
+        discoverTag(secondTag)
+
+        assertEquals(1, pendingIoTasks.size)
+
+        runAllIoTasks()
+
+        verify(exactly = 0) {
+            Ndef.get(secondTag)
+        }
+    }
+
+    @Test
+    fun `cancelling pending read completes with cancellation`() {
+        pauseIoExecutor()
+
+        val results = mutableListOf<Result<NdefMessage>>()
+
+        manager.readNdef {
+            results.add(it)
+        }
+
+        discoverTag()
+
+        assertEquals(1, pendingIoTasks.size)
+        assertTrue(results.isEmpty())
+
+        manager.stopSession()
+
+        assertEquals(1, results.size)
+
+        assertTrue(
+            results.single().exceptionOrNull()
+                is CancellationException
+        )
+
+        assertFalse(manager.isSessionActive)
+    }
+
+    @Test
+    fun `late read result does not complete cancelled session again`() {
+        pauseIoExecutor()
+
+        val results = mutableListOf<Result<NdefMessage>>()
+
+        manager.readNdef {
+            results.add(it)
+        }
+
+        discoverTag()
+        manager.stopSession()
+
+        runAllIoTasks()
+
+        assertEquals(1, results.size)
+
+        assertTrue(
+            results.single().exceptionOrNull()
+                is CancellationException
+        )
+
+        assertFalse(manager.isSessionActive)
+    }
+
+    @Test
+    fun `late write result does not complete cancelled session again`() {
+        pauseIoExecutor()
+
+        val results = mutableListOf<Result<Unit>>()
+
+        manager.writeNdef(message) {
+            results.add(it)
+        }
+
+        discoverTag()
+        manager.stopSession()
+
+        runAllIoTasks()
+
+        assertEquals(1, results.size)
+
+        assertTrue(
+            results.single().exceptionOrNull()
+                is CancellationException
+        )
+    }
+
+    @Test
+    fun `cancelled queued write does not modify tag`() {
+        pauseIoExecutor()
+
+        manager.writeNdef(message) {}
+
+        discoverTag()
+        manager.stopSession()
+
+        runAllIoTasks()
+
+        verify(exactly = 0) {
+            ndef.writeNdefMessage(any())
+        }
+    }
+
+    @Test
+    fun `old read result does not interfere with new scan session`() {
+        pauseIoExecutor()
+
+        var completionCount = 0
+
+        manager.readNdef {
+            completionCount++
+        }
+
+        discoverTag()
+        manager.stopSession()
+
+        manager.startSession()
+
+        runAllIoTasks()
+
+        assertTrue(manager.isSessionActive)
+        assertTrue(manager.isSessionRequested)
+        assertEquals(1, completionCount)
+
+        verify(exactly = 0) {
+            adapter.ignore(any(), any(), any(), any())
+        }
+    }
+
+    @Test
+    fun `old read result does not complete new read session`() {
+        pauseIoExecutor()
+
+        val firstResults = mutableListOf<Result<NdefMessage>>()
+        val secondResults = mutableListOf<Result<NdefMessage>>()
+
+        manager.readNdef {
+            firstResults.add(it)
+        }
+
+        discoverTag()
+        manager.stopSession()
+
+        manager.readNdef {
+            secondResults.add(it)
+        }
+
+        discoverTag()
+
+        assertEquals(2, pendingIoTasks.size)
+
+        runNextIoTask()
+
+        assertEquals(1, firstResults.size)
+        assertTrue(firstResults.single().isFailure)
+        assertTrue(secondResults.isEmpty())
+        assertTrue(manager.isSessionActive)
+
+        runNextIoTask()
+
+        assertEquals(1, secondResults.size)
+        assertSame(message, secondResults.single().getOrThrow())
+    }
+
+    @Test
+    fun `old write result does not complete new write session`() {
+        pauseIoExecutor()
+
+        val firstResults = mutableListOf<Result<Unit>>()
+        val secondResults = mutableListOf<Result<Unit>>()
+
+        manager.writeNdef(message) {
+            firstResults.add(it)
+        }
+
+        discoverTag()
+        manager.stopSession()
+
+        manager.writeNdef(message) {
+            secondResults.add(it)
+        }
+
+        discoverTag()
+
+        runNextIoTask()
+
+        assertEquals(1, firstResults.size)
+        assertTrue(firstResults.single().isFailure)
+        assertTrue(secondResults.isEmpty())
+        assertTrue(manager.isSessionActive)
+
+        runNextIoTask()
+
+        assertEquals(1, secondResults.size)
+        assertTrue(secondResults.single().isSuccess)
+    }
+
+    @Test
+    fun `read result queued on main handler is ignored after cancellation`() {
+        pauseIoExecutor()
+        pauseMainHandler()
+
+        val results = mutableListOf<Result<NdefMessage>>()
+
+        manager.readNdef {
+            results.add(it)
+        }
+
+        discoverTag()
+
+        runNextMainTask()
+        runNextIoTask()
+
+        assertEquals(1, pendingMainTasks.size)
+        assertTrue(results.isEmpty())
+
+        manager.stopSession()
+
+        runAllMainTasks()
+
+        assertEquals(1, results.size)
+
+        assertTrue(
+            results.single().exceptionOrNull()
+                is CancellationException
+        )
+    }
+
+    @Test
+    fun `queued discovery is ignored after session stops`() {
+        pauseMainHandler()
+
+        val listener =
+            mockk<(Map<String, Any>) -> Unit>(relaxed = true)
+
+        manager.setOnTagDiscovered(listener)
+        manager.startSession()
+
+        discoverTag()
+
+        assertEquals(1, pendingMainTasks.size)
+
+        manager.stopSession()
+
+        runAllMainTasks()
+
+        verify(exactly = 0) {
+            listener.invoke(any())
+        }
+    }
+
+    @Test
+    fun `queued discovery from old session is ignored after restart`() {
+        pauseMainHandler()
+
+        val listener =
+            mockk<(Map<String, Any>) -> Unit>(relaxed = true)
+
+        manager.setOnTagDiscovered(listener)
+        manager.startSession()
+
+        discoverTag()
+
+        manager.stopSession()
+        manager.startSession()
+
+        runAllMainTasks()
+
+        verify(exactly = 0) {
+            listener.invoke(any())
+        }
+
+        discoverTag()
+        runAllMainTasks()
+
+        verify(exactly = 1) {
+            listener.invoke(any())
+        }
+    }
+
+    @Test
+    fun `old tag removal callback does not stop new session`() {
+        val removalCallback =
+            slot<NfcAdapter.OnTagRemovedListener>()
+
+        every {
+            adapter.ignore(
+                tag,
+                1000,
+                capture(removalCallback),
+                any()
+            )
+        } returns true
+
+        manager.readNdef {}
+
+        discoverTag()
+
+        val oldCallback = removalCallback.captured
+
+        manager.stopSession()
+        manager.startSession()
+
+        oldCallback.onTagRemoved()
+
+        assertTrue(manager.isSessionActive)
+        assertTrue(manager.isSessionRequested)
+
+        verify(exactly = 1) {
+            adapter.disableReaderMode(activity)
+        }
+    }
+
+    @Test
+    fun `duplicate tag removal callbacks are ignored`() {
+        val removalCallback =
+            slot<NfcAdapter.OnTagRemovedListener>()
+
+        every {
+            adapter.ignore(
+                tag,
+                1000,
+                capture(removalCallback),
+                any()
+            )
+        } returns true
+
+        var endedCount = 0
+
+        manager.onSessionEnded = {
+            endedCount++
+        }
+
+        manager.readNdef {}
+        discoverTag()
+
+        removalCallback.captured.onTagRemoved()
+        removalCallback.captured.onTagRemoved()
+
+        assertEquals(1, endedCount)
+
+        verify(exactly = 1) {
+            adapter.disableReaderMode(activity)
+        }
+    }
+
+    @Test
+    fun `starting session outside main thread throws`() {
+        simulateBackgroundThread()
+
+        try {
+            assertThrows(IllegalStateException::class.java) {
+                manager.startSession()
+            }
+
+            assertFalse(manager.isSessionRequested)
+        } finally {
+            simulateMainThread()
+        }
+    }
+
+    @Test
+    fun `stopping session outside main thread throws`() {
+        manager.startSession()
+
+        simulateBackgroundThread()
+
+        try {
+            assertThrows(IllegalStateException::class.java) {
+                manager.stopSession()
+            }
+
+            assertTrue(manager.isSessionActive)
+        } finally {
+            simulateMainThread()
+        }
+    }
+
+    @Test
+    fun `reading outside main thread throws`() {
+        simulateBackgroundThread()
+
+        try {
+            assertThrows(IllegalStateException::class.java) {
+                manager.readNdef {}
+            }
+        } finally {
+            simulateMainThread()
+        }
+    }
+
+    @Test
+    fun `writing outside main thread throws`() {
+        simulateBackgroundThread()
+
+        try {
+            assertThrows(IllegalStateException::class.java) {
+                manager.writeNdef(message) {}
+            }
+        } finally {
+            simulateMainThread()
+        }
+    }
+
+    @Test
+    fun `setting tag listener outside main thread posts to handler`() {
+        pauseMainHandler()
+
+        val listener =
+            mockk<(Map<String, Any>) -> Unit>(relaxed = true)
+
+        simulateBackgroundThread()
+
+        try {
+            manager.setOnTagDiscovered(listener)
+
+            assertEquals(1, pendingMainTasks.size)
+        } finally {
+            simulateMainThread()
+        }
+
+        runAllMainTasks()
+
+        manager.startSession()
+        discoverTag()
+        runAllMainTasks()
+
+        verify(exactly = 1) {
+            listener.invoke(any())
+        }
+    }
+
+    @Test
+    fun `setting state listener outside main thread posts to handler`() {
+        pauseMainHandler()
+
+        val listener = mockk<() -> Unit>(relaxed = true)
+
+        simulateBackgroundThread()
+
+        try {
+            manager.setOnSessionStateChanged(listener)
+
+            assertEquals(1, pendingMainTasks.size)
+        } finally {
+            simulateMainThread()
+        }
+
+        runAllMainTasks()
+
+        manager.startSession()
+
+        verify(exactly = 1) {
+            listener.invoke()
+        }
+    }
+
+    @Test
+    fun `destroy outside main thread posts to handler`() {
+        pauseMainHandler()
+
+        manager.startSession()
+
+        simulateBackgroundThread()
+
+        try {
+            manager.destroy()
+
+            assertEquals(1, pendingMainTasks.size)
+            assertTrue(manager.isSessionActive)
+        } finally {
+            simulateMainThread()
+        }
+
+        runAllMainTasks()
+
+        assertFalse(manager.isSessionActive)
+
+        verify(exactly = 1) {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `destroy shuts down IO executor`() {
+        manager.destroy()
+
+        verify(exactly = 1) {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `destroy is idempotent`() {
+        manager.destroy()
+        manager.destroy()
+        manager.destroy()
+
+        verify(exactly = 1) {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `destroy stops active scan session`() {
+        manager.startSession()
+
+        manager.destroy()
+
+        assertFalse(manager.isSessionActive)
+        assertFalse(manager.isSessionRequested)
+
+        verify(exactly = 1) {
+            adapter.disableReaderMode(activity)
+        }
+    }
+
+    @Test
+    fun `destroy cancels pending read`() {
+        var result: Result<NdefMessage>? = null
+
+        manager.readNdef {
+            result = it
+        }
+
+        manager.destroy()
+
+        assertTrue(
+            result?.exceptionOrNull() is CancellationException
+        )
+    }
+
+    @Test
+    fun `destroy cancels pending write`() {
+        var result: Result<Unit>? = null
+
+        manager.writeNdef(message) {
+            result = it
+        }
+
+        manager.destroy()
+
+        assertTrue(
+            result?.exceptionOrNull() is CancellationException
+        )
+    }
+
+    @Test
+    fun `destroy does not emit session ended or state change events`() {
+        val ended = mockk<() -> Unit>(relaxed = true)
+        val changed = mockk<() -> Unit>(relaxed = true)
+
+        manager.startSession()
+
+        manager.onSessionEnded = ended
+        manager.setOnSessionStateChanged(changed)
+
+        manager.destroy()
+
+        verify(exactly = 0) {
+            ended.invoke()
+        }
+
+        verify(exactly = 0) {
+            changed.invoke()
+        }
+    }
+
+    @Test
+    fun `cannot start scan after destruction`() {
+        manager.destroy()
+
+        assertThrows(IllegalStateException::class.java) {
+            manager.startSession()
+        }
+
+        assertFalse(manager.isSessionRequested)
+    }
+
+    @Test
+    fun `cannot start read after destruction`() {
+        manager.destroy()
+
+        assertThrows(IllegalStateException::class.java) {
+            manager.readNdef {}
+        }
+
+        assertFalse(manager.isSessionRequested)
+    }
+
+    @Test
+    fun `cannot start write after destruction`() {
+        manager.destroy()
+
+        assertThrows(IllegalStateException::class.java) {
+            manager.writeNdef(message) {}
+        }
+
+        assertFalse(manager.isSessionRequested)
+    }
+
+    @Test
+    fun `late IO result is ignored after destruction`() {
+        pauseIoExecutor()
+
+        val results = mutableListOf<Result<NdefMessage>>()
+
+        manager.readNdef {
+            results.add(it)
+        }
+
+        discoverTag()
+
+        manager.destroy()
+
+        // Simulates outstanding work that survived shutdown.
+        runAllIoTasks()
+
+        assertEquals(1, results.size)
+
+        assertTrue(
+            results.single().exceptionOrNull()
+                is CancellationException
+        )
+
+        verify(exactly = 0) {
+            adapter.ignore(any(), any(), any(), any())
         }
     }
 }

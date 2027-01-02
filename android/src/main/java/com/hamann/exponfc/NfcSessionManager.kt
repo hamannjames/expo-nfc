@@ -400,10 +400,13 @@ class NfcSessionManager (
                     throw NfcError.TagReadOnly()
                 }
 
-                if (message.toByteArray().size > it.maxSize) {
+                val required = message.toByteArray().size
+                val capacity = it.maxSize
+
+                if (required > capacity) {
                     throw NfcError.InsufficientCapacity(
-                        message.toByteArray().size,
-                        it.maxSize
+                        required,
+                        capacity
                     )
                 }
 
