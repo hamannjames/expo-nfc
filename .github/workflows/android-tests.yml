@@ -1,0 +1,56 @@
+name: Android Unit Tests
+
+on:
+    pull_request:
+        branches:
+            - main
+
+permissions:
+    contents: read
+
+jobs:
+    android-tests:
+        runs-on: ubuntu-latest
+
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v4
+
+            - name: Setup Node.js
+              uses: actions/setup-node@v4
+              with:
+                  node-version: 24
+                  cache: npm
+
+            - name: Setup Java
+              uses: actions/setup-java@v4
+              with:
+                  distribution: temurin
+                  java-version: 17
+
+            - name: Setup Gradle
+              uses: gradle/actions/setup-gradle@v4
+
+            - name: Install package dependencies
+              run: npm ci
+
+            - name: Install example dependencies
+              working-directory: example
+              run: npm ci
+
+            - name: Generate Android project
+              working-directory: example
+              run: npx expo prebuild --platform android --no-install
+
+            - name: Run Android JVM tests
+              working-directory: example/android
+              run: |
+                  chmod +x gradlew
+                  ./gradlew :jaspercreel87-expo-nfc:testDebugUnitTest
+
+            - name: Upload test reports
+              if: always()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: android-test-reports
+                  path: android/build/reports/tests/testDebugUnitTest/
