@@ -38,6 +38,11 @@ jobs:
               working-directory: example
               run: npm ci
 
+            - name: Build NFC package
+              run: |
+                  npm run build
+                  npm run build:plugin
+
             - name: Generate Android project
               working-directory: example
               run: npx expo prebuild --platform android --no-install
