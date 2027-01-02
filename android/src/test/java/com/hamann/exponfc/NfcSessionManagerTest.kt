@@ -15,6 +15,7 @@ import io.mockk.*
 import java.util.concurrent.CancellationException
 import java.util.concurrent.ExecutorService
 import java.io.IOException
+import java.util.concurrent.RejectedExecutionException
 
 import org.junit.After
 import org.junit.Before
@@ -2941,5 +2942,426 @@ class NfcSessionManagerTest {
         verify(exactly = 0) {
             adapter.ignore(any(), any(), any(), any())
         }
+    }
+
+    @Test
+    fun `read cancelled during connection does not retrieve message`() {
+        every {
+            ndef.connect()
+        } answers {
+            manager.stopSession()
+        }
+
+        val results = mutableListOf<Result<NdefMessage>>()
+
+        manager.readNdef {
+            results.add(it)
+        }
+
+        discoverTag()
+
+        verify(exactly = 0) {
+            ndef.ndefMessage
+        }
+
+        verify(exactly = 1) {
+            ndef.close()
+        }
+
+        assertEquals(1, results.size)
+
+        assertTrue(
+            results.single().exceptionOrNull()
+                is CancellationException
+        )
+    }
+
+    @Test
+    fun `write cancelled during connection does not modify tag`() {
+        every {
+            ndef.connect()
+        } answers {
+            manager.stopSession()
+        }
+
+        val results = mutableListOf<Result<Unit>>()
+
+        manager.writeNdef(message) {
+            results.add(it)
+        }
+
+        discoverTag()
+
+        verify(exactly = 0) {
+            ndef.writeNdefMessage(any())
+        }
+
+        verify(exactly = 1) {
+            ndef.close()
+        }
+
+        assertEquals(1, results.size)
+
+        assertTrue(
+            results.single().exceptionOrNull()
+                is CancellationException
+        )
+    }
+
+    @Test
+    fun `write cancelled during writable check does not modify tag`() {
+        every {
+            ndef.isWritable
+        } answers {
+            manager.stopSession()
+            true
+        }
+
+        manager.writeNdef(message) {}
+
+        discoverTag()
+
+        verify(exactly = 0) {
+            ndef.writeNdefMessage(any())
+        }
+
+        verify(exactly = 1) {
+            ndef.close()
+        }
+    }
+
+    @Test
+    fun `write cancelled during capacity check does not modify tag`() {
+        every {
+            ndef.maxSize
+        } answers {
+            manager.stopSession()
+            256
+        }
+
+        manager.writeNdef(message) {}
+
+        discoverTag()
+
+        verify(exactly = 0) {
+            ndef.writeNdefMessage(any())
+        }
+
+        verify(exactly = 1) {
+            ndef.close()
+        }
+    }
+
+    @Test
+    fun `write cancelled during NDEF lookup does not connect`() {
+        every {
+            Ndef.get(tag)
+        } answers {
+            manager.stopSession()
+            ndef
+        }
+
+        manager.writeNdef(message) {}
+
+        discoverTag()
+
+        verify(exactly = 0) {
+            ndef.connect()
+        }
+
+        verify(exactly = 0) {
+            ndef.writeNdefMessage(any())
+        }
+
+        verify(exactly = 1) {
+            ndef.close()
+        }
+    }
+
+    @Test
+    fun `cancellation during physical write does not deliver success`() {
+        every {
+            ndef.writeNdefMessage(message)
+        } answers {
+            manager.stopSession()
+        }
+
+        val results = mutableListOf<Result<Unit>>()
+
+        manager.writeNdef(message) {
+            results.add(it)
+        }
+
+        discoverTag()
+
+        verify(exactly = 1) {
+            ndef.writeNdefMessage(message)
+        }
+
+        verify(exactly = 1) {
+            ndef.close()
+        }
+
+        assertEquals(1, results.size)
+
+        assertTrue(
+            results.single().exceptionOrNull()
+                is CancellationException
+        )
+    }
+
+    @Test
+    fun `reader mode enable failure rolls back session state`() {
+        val error = IllegalStateException("Enable failed")
+
+        every {
+            adapter.enableReaderMode(any(), any(), any(), any())
+        } throws error
+
+        val thrown = assertThrows(
+            IllegalStateException::class.java
+        ) {
+            manager.startSession()
+        }
+
+        assertSame(error, thrown)
+
+        assertFalse(manager.isSessionActive)
+        assertFalse(manager.isSessionRequested)
+    }
+
+    @Test
+    fun `reader mode enable failure does not emit events`() {
+        val started = mockk<() -> Unit>(relaxed = true)
+        val changed = mockk<() -> Unit>(relaxed = true)
+
+        manager.onSessionStarted = started
+        manager.setOnSessionStateChanged(changed)
+
+        every {
+            adapter.enableReaderMode(any(), any(), any(), any())
+        } throws IllegalStateException("Enable failed")
+
+        assertThrows(IllegalStateException::class.java) {
+            manager.startSession()
+        }
+
+        verify(exactly = 0) {
+            started.invoke()
+        }
+
+        verify(exactly = 0) {
+            changed.invoke()
+        }
+    }
+
+    @Test
+    fun `session can recover from reader mode enable failure`() {
+        every {
+            adapter.enableReaderMode(any(), any(), any(), any())
+        } throws IllegalStateException("Enable failed")
+
+        assertThrows(IllegalStateException::class.java) {
+            manager.startSession()
+        }
+
+        every {
+            adapter.enableReaderMode(
+                any(),
+                capture(readerCallback),
+                any(),
+                any()
+            )
+        } just Runs
+
+        manager.startSession()
+
+        assertTrue(manager.isSessionActive)
+        assertTrue(manager.isSessionRequested)
+    }
+
+    @Test
+    fun `failed read start does not retain completion`() {
+        var completionCount = 0
+
+        every {
+            adapter.enableReaderMode(any(), any(), any(), any())
+        } throws IllegalStateException("Enable failed")
+
+        assertThrows(IllegalStateException::class.java) {
+            manager.readNdef {
+                completionCount++
+            }
+        }
+
+        every {
+            adapter.enableReaderMode(
+                any(),
+                capture(readerCallback),
+                any(),
+                any()
+            )
+        } just Runs
+
+        manager.startSession()
+        manager.stopSession()
+
+        assertEquals(0, completionCount)
+    }
+
+    @Test
+    fun `failed write start does not retain completion`() {
+        var completionCount = 0
+
+        every {
+            adapter.enableReaderMode(any(), any(), any(), any())
+        } throws IllegalStateException("Enable failed")
+
+        assertThrows(IllegalStateException::class.java) {
+            manager.writeNdef(message) {
+                completionCount++
+            }
+        }
+
+        every {
+            adapter.enableReaderMode(
+                any(),
+                capture(readerCallback),
+                any(),
+                any()
+            )
+        } just Runs
+
+        manager.startSession()
+        manager.stopSession()
+
+        assertEquals(0, completionCount)
+    }
+
+    @Test
+    fun `reader mode disable failure clears session state`() {
+        manager.startSession()
+
+        every {
+            adapter.disableReaderMode(activity)
+        } throws IllegalStateException("Disable failed")
+
+        manager.stopSession()
+
+        assertFalse(manager.isSessionActive)
+        assertFalse(manager.isSessionRequested)
+    }
+
+    @Test
+    fun `reader mode disable failure allows another session`() {
+        manager.startSession()
+
+        every {
+            adapter.disableReaderMode(activity)
+        } throws IllegalStateException("Disable failed")
+
+        manager.stopSession()
+
+        every {
+            adapter.disableReaderMode(activity)
+        } just Runs
+
+        manager.startSession()
+
+        assertTrue(manager.isSessionActive)
+    }
+
+    @Test
+    fun `executor rejection completes read with failure`() {
+        val error = RejectedExecutionException("Executor unavailable")
+
+        every {
+            executor.execute(any<Runnable>())
+        } throws error
+
+        var result: Result<NdefMessage>? = null
+
+        manager.readNdef {
+            result = it
+        }
+
+        discoverTag()
+
+        assertSame(error, result?.exceptionOrNull())
+        assertFalse(manager.isSessionActive)
+        assertFalse(manager.isSessionRequested)
+    }
+
+    @Test
+    fun `executor rejection completes write with failure`() {
+        val error = RejectedExecutionException("Executor unavailable")
+
+        every {
+            executor.execute(any<Runnable>())
+        } throws error
+
+        var result: Result<Unit>? = null
+
+        manager.writeNdef(message) {
+            result = it
+        }
+
+        discoverTag()
+
+        assertSame(error, result?.exceptionOrNull())
+        assertFalse(manager.isSessionActive)
+        assertFalse(manager.isSessionRequested)
+    }
+
+    @Test
+    fun `executor rejection does not access NFC tag`() {
+        every {
+            executor.execute(any<Runnable>())
+        } throws RejectedExecutionException()
+
+        manager.writeNdef(message) {}
+
+        discoverTag()
+
+        verify(exactly = 0) {
+            Ndef.get(any())
+        }
+
+        verify(exactly = 0) {
+            ndef.writeNdefMessage(any())
+        }
+    }
+
+    @Test
+    fun `executor rejection does not request tag ignore`() {
+        every {
+            executor.execute(any<Runnable>())
+        } throws RejectedExecutionException()
+
+        manager.readNdef {}
+
+        discoverTag()
+
+        verify(exactly = 0) {
+            adapter.ignore(any(), any(), any(), any())
+        }
+    }
+
+    @Test
+    fun `executor rejection invokes completion only once`() {
+        every {
+            executor.execute(any<Runnable>())
+        } throws RejectedExecutionException()
+
+        var completionCount = 0
+
+        manager.readNdef {
+            completionCount++
+        }
+
+        discoverTag()
+        manager.stopSession()
+
+        assertEquals(1, completionCount)
     }
 }

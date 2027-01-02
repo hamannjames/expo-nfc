@@ -13,6 +13,7 @@ import java.util.concurrent.Executors
 import android.util.Log
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.RejectedExecutionException
 
 class NfcSessionManager (
     private val contextProvider: () -> Context?,
@@ -289,6 +290,7 @@ class NfcSessionManager (
         val completion = sessionCompletion
         sessionCompletion = null
     
+        // TODO: This is a but hacky. 1000 is an arbitraty number to simulate most human hand movements and leave some room for error. We want more robust continuous tag scanning and handling of the same tag while making some of it configurable in the future.
         val ignored = nfcAdapter?.ignore(
             tag,
             1000,
@@ -299,8 +301,6 @@ class NfcSessionManager (
             },
             mainHandler
         ) ?: false
-
-        Log.d("ExpoNfc", "Ignore accepted: $ignored")
 
         if (!ignored) {
             finishSession(result)
@@ -379,12 +379,16 @@ class NfcSessionManager (
     }
 
     private fun handleRead(tag: Tag, id: Long) {
-        executeTagOperation(tag, id) {
+        executeTagOperation(tag, id) { cancellation ->
             val ndef = Ndef.get(tag)
                 ?: throw NfcError.NdefNotSupported()
             
             ndef.use {
+                assertNotCancelled(cancellation)
+
                 it.connect()
+
+                assertNotCancelled(cancellation)
 
                 val message = it.ndefMessage
                     ?: throw NfcError.NoNdefMessage()
@@ -399,13 +403,17 @@ class NfcSessionManager (
         message: NdefMessage,
         id: Long
     ) {
-        executeTagOperation(tag, id) {
+        executeTagOperation(tag, id) { cancellation ->
             val ndef = Ndef.get(tag)
                 ?: throw NfcError.NdefNotSupported()
 
             ndef.use {
+                assertNotCancelled(cancellation)
+
                 it.connect()
-                
+
+                assertNotCancelled(cancellation)
+
                 if (!it.isWritable) {
                     throw NfcError.TagReadOnly()
                 }
@@ -419,6 +427,8 @@ class NfcSessionManager (
                         capacity
                     )
                 }
+
+                assertNotCancelled(cancellation)
 
                 it.writeNdefMessage(message)
 
@@ -470,7 +480,7 @@ class NfcSessionManager (
     private fun executeTagOperation(
         tag: Tag,
         id: Long,
-        operation: () -> SessionResult
+        operation: (AtomicBoolean) -> SessionResult
     ) {
         assertMainThread()
 
@@ -478,25 +488,31 @@ class NfcSessionManager (
 
         val cancellation = sessionCancellation ?: return
 
-        ioExecutor.execute {
-            if (cancellation.get()) {
-                return@execute
-            }
-
-            val result: Result<SessionResult> = try {
-                Result.success(operation())
-            } catch (error: Exception) {
-                Result.failure(error)
-            }
-
-            if (cancellation.get()) {
-                return@execute
-            }
-
-            mainHandler.post {
-                if (isCurrentSession(id)) {
-                    finishTagOperation(tag, id, result)
+        try {
+            ioExecutor.execute {
+                if (cancellation.get()) {
+                    return@execute
                 }
+
+                val result: Result<SessionResult> = try {
+                    Result.success(operation(cancellation))
+                } catch (error: Exception) {
+                    Result.failure(error)
+                }
+
+                if (cancellation.get()) {
+                    return@execute
+                }
+
+                mainHandler.post {
+                    if (isCurrentSession(id)) {
+                        finishTagOperation(tag, id, result)
+                    }
+                }
+            }
+        } catch (error: RejectedExecutionException) {
+            if (isCurrentSession(id)) {
+                finishSession(Result.failure(error))
             }
         }
     }
@@ -508,6 +524,12 @@ class NfcSessionManager (
             mainHandler.post {
                 action()
             }
+        }
+    }
+
+    private fun assertNotCancelled(cancellation: AtomicBoolean) {
+        if (cancellation.get()) {
+            throw CancellationException("NFC session cancelled")
         }
     }
 }
